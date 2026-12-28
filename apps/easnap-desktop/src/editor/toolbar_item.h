@@ -14,8 +14,8 @@
 #include <d2d1.h>
 
 #include "editor/annotation_document.h"
+#include "ui/buttons.h"
 #include "ui/icons.h"
-#include "ui/native_controls.h"
 
 namespace easnap::editor {
 

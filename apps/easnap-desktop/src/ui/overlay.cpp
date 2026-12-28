@@ -1,10 +1,9 @@
-#include "ui/native_controls.h"
-#include <commctrl.h>
 // Easnap - dimmed capture overlay implementation.
 #include "ui/overlay.h"
 
 #include "ui/island_layout.h"
 
+#include <commctrl.h>
 #include <windowsx.h>
 #include <dwmapi.h>
 
@@ -19,7 +18,12 @@
 #include "platform/screen_geometry.h"
 #include "platform/window_class.h"
 #include "strings/strings.h"
+#include "ui/buttons.h"
+#include "ui/capture_exclusion.h"
 #include "ui/control_ids.h"
+#include "ui/icons.h"
+#include "ui/native_window.h"
+#include "ui/popup_menu.h"
 #include "ui/ui_theme.h"
 
 namespace easnap::ui {

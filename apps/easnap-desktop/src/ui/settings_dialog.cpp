@@ -11,7 +11,12 @@
 #include "platform/platform_utils.h"
 #include "platform/screen_geometry.h"
 #include "strings/strings.h"
-#include "ui/native_controls.h"
+#include "ui/buttons.h"
+#include "ui/capture_exclusion.h"
+#include "ui/control_ids.h"
+#include "ui/form_controls.h"
+#include "ui/icons.h"
+#include "ui/native_window.h"
 #include "ui/window_chrome.h"
 #include "ui/ui_theme.h"
 

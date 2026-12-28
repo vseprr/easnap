@@ -8,6 +8,7 @@
 #include "platform/graphics_device.h"
 #include "strings/strings.h"
 #include "ui/capture_workspace.h"
+#include "ui/pointer.h"
 
 namespace easnap::editor {
 namespace {

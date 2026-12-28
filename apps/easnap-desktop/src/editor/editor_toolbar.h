@@ -14,6 +14,7 @@
 
 #include "editor/annotation_tools.h"
 #include "editor/toolbar_item.h"
+#include "ui/ui_theme.h"
 
 namespace easnap::editor {
 

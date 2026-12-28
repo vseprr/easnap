@@ -11,7 +11,7 @@
 #include "ui/about_dialog.h"
 #include "ui/control_ids.h"
 #include "ui/message_dialog.h"
-#include "ui/native_controls.h"
+#include "ui/popup_menu.h"
 #include "ui/settings_dialog.h"
 #include "ui/tray_menu.h"
 

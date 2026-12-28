@@ -12,10 +12,16 @@
 #include "platform/window_class.h"
 #include "ui/island_layout.h"
 #include "strings/strings.h"
+#include "ui/buttons.h"
+#include "ui/capture_exclusion.h"
 #include "ui/capture_workspace.h"
 #include "ui/control_ids.h"
+#include "ui/image_destination.h"
 #include "ui/image_export_outcome.h"
-#include "ui/native_controls.h"
+#include "ui/native_window.h"
+#include "ui/pointer.h"
+#include "ui/popup_menu.h"
+#include "ui/ui_theme.h"
 #include <commctrl.h>
 
 #include <windowsx.h>

@@ -1,9 +1,12 @@
 #include "ui/capture_workspace.h"
+#include "platform/paint_buffer.h"
 #include "platform/screen_geometry.h"
 #include "platform/window_class.h"
 #include "strings/strings.h"
+#include "ui/capture_exclusion.h"
 #include "ui/control_ids.h"
-#include "ui/native_controls.h"
+#include "ui/native_window.h"
+#include "ui/ui_theme.h"
 #include <algorithm>
 #include <cmath>
 

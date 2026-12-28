@@ -5,14 +5,21 @@
 #include <array>
 #include <utility>
 
+#include "platform/paint_buffer.h"
 #include "platform/platform_utils.h"
 #include "platform/screen_geometry.h"
 #include "platform/window_class.h"
 #include "strings/strings.h"
+#include "ui/buttons.h"
+#include "ui/capture_exclusion.h"
 #include "ui/control_ids.h"
+#include "ui/form_controls.h"
+#include "ui/icons.h"
 #include "ui/island_layout.h"
+#include "ui/native_window.h"
+#include "ui/popup_menu.h"
+#include "ui/tooltip.h"
 #include "ui/ui_theme.h"
-#include "ui/native_controls.h"
 #include <windowsx.h>
 #include <commctrl.h>
 

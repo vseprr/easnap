@@ -10,8 +10,8 @@
 #include "platform/system_info.h"
 #include "resource.h"
 #include "strings/strings.h"
+#include "ui/capture_exclusion.h"
 #include "ui/message_dialog.h"
-#include "ui/native_controls.h"
 
 namespace easnap::ui {
 namespace {

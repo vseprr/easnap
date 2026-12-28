@@ -62,7 +62,7 @@ Layout values that only one surface uses stay in that surface's file.
 ## Buttons of each surface
 
 Styled buttons outside the editor are described by one `StyledButtonRow` each
-(`ui/native_controls.h`: identifier, style, caption, look, tooltip and the
+(`ui/buttons.h`: identifier, style, caption, look, tooltip and the
 second state of a two-state button), created by `CreateStyledButton` and given
 a tooltip by `AddButtonTooltip`.
 
@@ -83,6 +83,24 @@ a tooltip by `AddButtonTooltip`.
 | Message dialogs | `ui/message_dialog.cpp` | `MessageDialogProc` (OK/Cancel from the flags); named answers come from the caller through `ShowChoice` and `ConfirmDestructive` |
 | Tray menu items, order, check and greying | `ui/tray_menu.cpp` | `ShowTrayMenu`, from `TrayMenuState` |
 | Tray menu commands | `resources/resource.h`, `app/tray_shell.cpp` | `IDM_TRAY_*`; handled in `OnTrayMenuCommand` |
+
+## Shared controls and window helpers
+
+Each concern has a header and a source of its own; the list in the build is
+`EASNAP_CONTROL_SOURCES`.
+
+| To change | File | Symbol |
+|---|---|---|
+| How a styled button looks and reacts | `ui/buttons.cpp` | `PaintButtonFace` (the one painter), `ButtonProc`, `Retarget` (depth and duration of each state) |
+| The clock and easing of every animation | `ui/animation.cpp` | `FrameClock`, `AnimationProgress`, `StartAnimation` |
+| Label, text field, combo box, slider, progress bar | `ui/form_controls.cpp` | `BufferedTextProc`, `InputProc`, `DrawComboItem`, `SliderProc`, `ProgressProc` |
+| Tooltip look and exclusion | `ui/tooltip.cpp` | `StyleTooltip`, `TooltipProc` |
+| Popup menu look, the appearance menu | `ui/popup_menu.cpp` | `MenuThemeScope`, `CreateAppearanceMenu` |
+| Keys and clicks that must not pass a closing menu | `ui/popup_menu.cpp` | `PopupScope`, `PopupActive`, `ConsumePopupInput` (the only owner of the popup state) |
+| Which windows stay out of captures | `ui/capture_exclusion.cpp` | `ExcludeFromCapture`, `MarkAsScreenContent`, `CanCaptureVisibleWindows` |
+| Pointer hidden while typing, cursor refresh | `ui/pointer.cpp` | `TypingPointer`, `RefreshCursor` |
+| Where a finished image is saved (quick save or dialog) | `ui/image_destination.cpp` | `ChooseImageDestination`, `RecordImageSaved` |
+| Redraw suspension, rounded region, panel and control background, separator, accessible name | `ui/native_window.cpp` | `NativeRedrawGuard`, `RoundWindow`, `PaintNativePanel`, `ControlBackground`, `DrawSeparator`, `SetAccessibleName` |
 
 ## Editor tools
 
@@ -118,5 +136,6 @@ a tooltip by `AddButtonTooltip`.
 |---|---|---|
 | Which folder may include which | `scripts/check_repository_hygiene.py` | `LAYER_TIERS`, `SAME_TIER_INCLUDES`, `STRINGS_USERS`, checked by `include_direction_violations`; tests in `scripts/test_repository_hygiene.py` |
 | An `app/` header that `ui/` and `editor/` may include | `scripts/check_repository_hygiene.py` | `APP_VALUE_HEADERS` (a listed header may include only lower layers or another listed header) |
-| A new `.cpp` in the application | `apps/easnap-desktop/CMakeLists.txt` | `EASNAP_SOURCES` |
+| A new `.cpp` in the application | `apps/easnap-desktop/CMakeLists.txt` | `EASNAP_SOURCES`; a shared control or window helper goes into `EASNAP_CONTROL_SOURCES`, which the tests read too |
+| Which windows the review pictures show (lab only, [testing](../testing.md#diagnostics-that-are-not-registered-tests)) | `apps/easnap-desktop/tests/ui_gallery.cpp` | one function per surface, called from `DrawSheets` |
 | The same `.cpp` in the tests | `apps/easnap-desktop/tests/CMakeLists.txt` | every `add_executable` that compiled the file the code came from, or that now calls it |

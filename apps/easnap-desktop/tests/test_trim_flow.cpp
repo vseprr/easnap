@@ -31,7 +31,6 @@
 #include "platform/files.h"
 #include "platform/screen_geometry.h"
 #include "strings/strings.h"
-#include "ui/native_controls.h"
 
 #include <aclapi.h>
 #include <commctrl.h>

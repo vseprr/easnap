@@ -253,7 +253,7 @@ inline constexpr UINT_PTR kTimerVideoProbeRetry = 0xEA51;
 
 namespace easnap::ui {
 
-/// Subclass of a styled button; also its 15 ms hover-animation timer on that button.
+/// Subclass of a styled button; also the timer id its animation frames are posted with.
 inline constexpr UINT_PTR kButtonSubclass = 0xEA51;
 /// Subclass of a styled tooltip.
 inline constexpr UINT_PTR kTooltipSubclass = 0xEA52;

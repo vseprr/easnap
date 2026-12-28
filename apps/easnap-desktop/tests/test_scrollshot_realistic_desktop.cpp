@@ -61,7 +61,7 @@
 #include "scrollshot/scrollshot_session.h"
 #include "scrollshot/stitch_engine.h"
 #include "strings/strings.h"
-#include "ui/native_controls.h"
+#include "ui/capture_exclusion.h"
 #include "ui/overlay.h"
 #include "ui/scrollshot_controls.h"
 

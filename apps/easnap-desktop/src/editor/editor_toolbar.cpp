@@ -10,8 +10,10 @@
 #include "platform/paint_buffer.h"
 #include "platform/screen_geometry.h"
 #include "strings/strings.h"
+#include "ui/capture_exclusion.h"
 #include "ui/control_ids.h"
-#include "ui/native_controls.h"
+#include "ui/native_window.h"
+#include "ui/tooltip.h"
 #include "ui/ui_theme.h"
 
 namespace easnap::editor {

@@ -14,10 +14,15 @@
 #include "platform/paint_buffer.h"
 #include "platform/screen_geometry.h"
 #include "strings/strings.h"
+#include "ui/animation.h"
+#include "ui/buttons.h"
+#include "ui/capture_exclusion.h"
 #include "ui/capture_workspace.h"
 #include "ui/control_ids.h"
+#include "ui/form_controls.h"
+#include "ui/icons.h"
 #include "ui/island_layout.h"
-#include "ui/native_controls.h"
+#include "ui/native_window.h"
 #include "ui/ui_theme.h"
 
 namespace easnap::editor {

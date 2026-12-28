@@ -10,6 +10,7 @@
 #include "editor/annotation_tools.h"
 #include "strings/strings.h"
 #include "ui/control_ids.h"
+#include "ui/popup_menu.h"
 
 namespace easnap::editor {
 namespace {

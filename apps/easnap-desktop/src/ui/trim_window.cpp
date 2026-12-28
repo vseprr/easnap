@@ -15,11 +15,15 @@
 #include "platform/screen_geometry.h"
 #include "platform/window_class.h"
 #include "strings/strings.h"
+#include "ui/buttons.h"
 #include "ui/control_ids.h"
+#include "ui/form_controls.h"
+#include "ui/icons.h"
+#include "ui/message_dialog.h"
+#include "ui/native_window.h"
+#include "ui/popup_menu.h"
 #include "ui/trim_layout.h"
 #include "ui/ui_theme.h"
-#include "ui/native_controls.h"
-#include "ui/message_dialog.h"
 #include "ui/window_chrome.h"
 #include <UIAutomation.h>
 

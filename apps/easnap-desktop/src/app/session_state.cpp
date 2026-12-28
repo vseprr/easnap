@@ -1,6 +1,9 @@
 #include "ui/ui_theme.h"
 #include "ui/image_export_outcome.h"
-#include "ui/native_controls.h"
+#include "ui/capture_exclusion.h"
+#include "ui/control_ids.h"
+#include "ui/image_destination.h"
+#include "ui/popup_menu.h"
 #include "ui/message_dialog.h"
 // Easnap - session state machine and capture coordinator implementation.
 #include "app/session_state.h"
