@@ -23,17 +23,21 @@ namespace easnap::editor {
 /// Height of one row of an island.
 inline constexpr float kToolbarRowHeight = 48.0f;
 /// Width and height of a tool or option button.
-inline constexpr float kToolButton = 34.0f;
+inline constexpr float kToolButton = 40.0f;
 /// Width and height of a command button.
-inline constexpr float kCommandButton = 34.0f;
+inline constexpr float kCommandButton = 40.0f;
 /// Width and height of a colour swatch.
-inline constexpr float kSwatch = 32.0f;
-/// Space between two neighbouring items of a row.
-inline constexpr float kItemGap = 4.0f;
-/// Space that separates the tools from Scrollshot on the tools island.
-inline constexpr float kGroupGap = 14.0f;
+inline constexpr float kSwatch = 36.0f;
+/// Space between two neighbouring items of a row: none, a button's own margin
+/// around its face (ui::theme::kButtonFaceInset) is the space one sees.
+inline constexpr float kItemGap = 0.0f;
+/// Space between two groups of a row, with the separator line in its middle.
+inline constexpr float kGroupGap = 12.0f;
 /// Space between an island's edge and its first item.
 inline constexpr float kEdgePadding = 10.0f;
+
+/// Width of the brush size pop-up: its three sizes and the edges.
+inline constexpr float kBrushPopupWidth = 2 * kEdgePadding + 3 * kToolButton + 2 * kItemGap;
 
 /// Line thicknesses the property island offers, in captured pixels.
 inline constexpr std::array<float, 3> kThicknessOptions = {2.0f, 4.0f, 7.0f};

@@ -71,6 +71,7 @@ not unfinished roadmap instructions.
   [Media Foundation on first use](decisions/ADR-034-media-foundation-on-first-use.md),
   [prerelease versions, one channel and symbol files](decisions/ADR-035-prerelease-versions-and-distribution.md).
 - Code structure: [layers, tables and units in which a change touches one place](decisions/ADR-043-structure-for-cheap-changes.md).
+- Visual design: [one icon set, aligned faces and frame-paced motion](decisions/ADR-044-icon-set-and-frame-paced-motion.md).
 - Development/testing: [incremental execution and desktop ownership](decisions/ADR-025-incremental-test-execution.md),
   [test tiers and desktop isolation](decisions/ADR-026-test-tiers-and-desktop-isolation.md),
   [isolated test lab in a Hyper-V VM](decisions/ADR-037-isolated-test-lab.md).

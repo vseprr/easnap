@@ -3,11 +3,15 @@
 #include <commctrl.h>
 #include <windowsx.h>
 #include <uxtheme.h>
+#include <dwmapi.h>
 #include <algorithm>
 #include <array>
+#include <mutex>
 #include <new>
 #include <cmath>
 #include <string>
+#include <system_error>
+#include <thread>
 #include <vector>
 #include <memory>
 #include <initguid.h>
@@ -21,21 +25,120 @@
 namespace easnap::ui {
 namespace {
 constexpr wchar_t kScreenContentProperty[] = L"Easnap.ScreenContent";
+
+/// Paces every running animation by the compositor: one WM_TIMER per composed
+/// frame, posted only after the window has handled the one before it. SetTimer
+/// ticks about every 15.6 ms whatever the display does, so frames came out
+/// doubled or missing. The thread lives while something moves.
+class FrameClock {
+public:
+    /// Never destroyed: the thread may outlast static destruction.
+    static FrameClock& Instance() {
+        static FrameClock& clock = *new FrameClock;
+        return clock;
+    }
+    /// False when the thread cannot start; the caller then uses a timer.
+    [[nodiscard]] bool Start(HWND window, UINT_PTR id) {
+        const std::lock_guard lock(mutex_);
+        const auto found = Find(window, id);
+        if (found != entries_.end()) {
+            found->posted = false;
+        } else {
+            entries_.push_back({window, id, false});
+        }
+        if (running_) { return true; }
+        try {
+            std::thread([this] { Run(); }).detach();
+        } catch (const std::system_error&) {
+            entries_.clear();
+            return false;
+        }
+        running_ = true;
+        return true;
+    }
+    void Seen(HWND window, UINT_PTR id) {
+        const std::lock_guard lock(mutex_);
+        const auto found = Find(window, id);
+        if (found != entries_.end()) { found->posted = false; }
+    }
+    void Stop(HWND window, UINT_PTR id) {
+        const std::lock_guard lock(mutex_);
+        const auto found = Find(window, id);
+        if (found != entries_.end()) { entries_.erase(found); }
+    }
+
+private:
+    struct Entry {
+        HWND window;
+        UINT_PTR id;
+        bool posted;
+    };
+    std::vector<Entry>::iterator Find(HWND window, UINT_PTR id) {
+        return std::find_if(entries_.begin(), entries_.end(), [&](const Entry& entry) { return entry.window == window && entry.id == id; });
+    }
+    /// Waits for the next composed frame. Without a composed desktop, or with
+    /// the display asleep, DwmFlush fails or returns at once; frames are then
+    /// kept apart by a high-resolution timer. Sleep would round the wait up to
+    /// the 15.6 ms system tick and drop every other frame.
+    static void WaitForFrame(double& last, HANDLE timer) {
+        constexpr double kShortestFrame = 3.0, kFrameWithoutDisplay = 8.0;
+        const bool composed = SUCCEEDED(::DwmFlush());
+        const double passed = AnimationNow() - last;
+        if (!composed || passed < kShortestFrame) {
+            const double rest = kFrameWithoutDisplay - passed;
+            LARGE_INTEGER due{};
+            due.QuadPart = -static_cast<LONGLONG>(rest * 10'000.0);
+            if (rest > 0 && timer != nullptr && ::SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
+                ::WaitForSingleObject(timer, 100);
+            } else if (rest > 0) {
+                ::Sleep(static_cast<DWORD>(kFrameWithoutDisplay));
+            }
+        }
+        last = AnimationNow();
+    }
+    void Run() {
+        const std::unique_ptr<void, decltype(&::CloseHandle)> timer(
+            ::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS), &::CloseHandle);
+        double last = AnimationNow();
+        for (;;) {
+            WaitForFrame(last, timer.get());
+            const std::lock_guard lock(mutex_);
+            std::erase_if(entries_, [](Entry& entry) {
+                if (entry.posted) { return ::IsWindow(entry.window) == FALSE; }
+                entry.posted = ::PostMessageW(entry.window, WM_TIMER, entry.id, 0) != FALSE;
+                return !entry.posted;
+            });
+            if (entries_.empty()) {
+                running_ = false;
+                return;
+            }
+        }
+    }
+    std::mutex mutex_;
+    std::vector<Entry> entries_;
+    bool running_{false};
+};
+
 struct ButtonData {
     ButtonStyle style;
     bool hot{false};
-    float depth{1}, from{1}, target{1}, hover{0};
-    ULONGLONG started{0};
-    float duration{theme::kButtonSettleMs};
+    float depth{1}, from{1}, target{1};
+    double started{0};  // AnimationNow() when the depth began to change; 0 at rest.
+    float duration{theme::kButtonHoverMs};
 };
-void Advance(ButtonData& data) {
-    if (!data.started) { return; }
-    float t = std::clamp(static_cast<float>(::GetTickCount64() - data.started) / data.duration, 0.0f, 1.0f);
-    t = t * t * (3 - 2 * t);
-    data.depth = data.from + (data.target - data.from) * t;
+/// Moves the depth to where it is now; false once it has arrived.
+bool Advance(ButtonData& data) {
+    if (data.started == 0) { return false; }
+    const float t = AnimationProgress(data.started, data.duration);
+    // Steps finer than the eye sees would only fill the material cache.
+    data.depth = std::round((data.from + (data.target - data.from) * t) * 64.0f) / 64.0f;
+    if (t < 1.0f) { return true; }
+    data.depth = data.target;
+    data.started = 0;
+    return false;
 }
 void Retarget(HWND hwnd, ButtonData& data) {
-    Advance(data);
+    static_cast<void>(Advance(data));
     const bool pressed = (::SendMessageW(hwnd, BM_GETSTATE, 0, 0) & BST_PUSHED) != 0;
     const bool checked = ::SendMessageW(hwnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
     const float target = !::IsWindowEnabled(hwnd) && !data.style.preserve_disabled_visual ? 0.0f : pressed ? -1.0f
@@ -45,15 +148,16 @@ void Retarget(HWND hwnd, ButtonData& data) {
     if (target == data.target) { return; }
     data.from = data.depth;
     data.target = target;
-    data.started = ::GetTickCount64();
-    data.duration = pressed ? theme::kButtonPressMs : checked ? theme::kButtonCheckMs
-                                                              : theme::kButtonHoverMs;
+    data.duration = pressed ? theme::kButtonPressMs : checked        ? theme::kButtonCheckMs
+                                                  : data.from < 0.0f ? theme::kButtonReleaseMs
+                                                                     : theme::kButtonHoverMs;
     if (theme::AnimationsEnabled() && ::IsWindowVisible(hwnd)) {
-        ::SetTimer(hwnd, kButtonSubclass, theme::kAnimationTickMs, nullptr);
+        data.started = AnimationNow();
+        StartAnimation(hwnd, kButtonSubclass);
     } else {
         data.depth = target;
         data.started = 0;
-        ::KillTimer(hwnd, kButtonSubclass);
+        StopAnimation(hwnd, kButtonSubclass);
     }
     ::InvalidateRect(hwnd, nullptr, FALSE);
 }
@@ -84,11 +188,25 @@ LRESULT CALLBACK TooltipProc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             static_cast<void>(::SetWindowDisplayAffinity(window, 0x11));
         }
     }
-    return ::DefSubclassProc(window, message, wparam, lparam);
+    const LRESULT result = ::DefSubclassProc(window, message, wparam, lparam);
+    if (message == WM_WINDOWPOSCHANGED) { RoundWindow(window, theme::kTooltipRadius); }
+    if (message == WM_PAINT) {
+        // The outline follows the rounded shape the window was given.
+        HRGN shape = ::CreateRectRgn(0, 0, 0, 0);
+        if (shape != nullptr && ::GetWindowRgn(window, shape) != ERROR) {
+            if (HDC dc = ::GetDC(window)) {
+                ::SetDCBrushColor(dc, theme::Current().control_border);
+                ::FrameRgn(dc, shape, static_cast<HBRUSH>(::GetStockObject(DC_BRUSH)), 1, 1);
+                ::ReleaseDC(window, dc);
+            }
+        }
+        if (shape != nullptr) { ::DeleteObject(shape); }
+    }
+    return result;
 }
 
 void PaintButton(HWND hwnd, HDC dc, ButtonData& data) {
-    Advance(data);
+    static_cast<void>(Advance(data));
     ButtonPaintState state;
     state.style = data.style;
     state.scale = static_cast<float>(::GetDpiForWindow(hwnd)) / 96.0f;
@@ -118,17 +236,16 @@ LRESULT CALLBACK ButtonProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
         if (::lstrcmpW(current.c_str(), reinterpret_cast<const wchar_t*>(lparam)) == 0) { return TRUE; }
     }
     if (message == WM_NCDESTROY) {
-        ::KillTimer(hwnd, kButtonSubclass);
+        StopAnimation(hwnd, kButtonSubclass);
         ::RemoveWindowSubclass(hwnd, ButtonProc, kButtonSubclass);
         delete data;
         return ::DefSubclassProc(hwnd, message, wparam, lparam);
     }
     if (message == WM_TIMER && wparam == kButtonSubclass) {
-        Advance(*data);
-        if (::GetTickCount64() - data->started >= static_cast<ULONGLONG>(data->duration)) {
-            data->depth = data->target;
-            data->started = 0;
-            ::KillTimer(hwnd, kButtonSubclass);
+        if (Advance(*data)) {
+            AnimationFrameSeen(hwnd, kButtonSubclass);
+        } else {
+            StopAnimation(hwnd, kButtonSubclass);
         }
         ::InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
@@ -205,6 +322,25 @@ LRESULT CALLBACK MenuHook(int code, WPARAM wparam, LPARAM lparam) {
 }
 }  // namespace
 
+double AnimationNow() noexcept {
+    static const double frequency = [] { LARGE_INTEGER value{}; ::QueryPerformanceFrequency(&value); return static_cast<double>(value.QuadPart); }();
+    LARGE_INTEGER now{};
+    ::QueryPerformanceCounter(&now);
+    return static_cast<double>(now.QuadPart) * 1000.0 / frequency;
+}
+float AnimationProgress(double started, float duration) noexcept {
+    const float left = 1.0f - std::clamp(static_cast<float>(AnimationNow() - started) / duration, 0.0f, 1.0f);
+    return 1.0f - left * left * left;
+}
+void StartAnimation(HWND window, UINT_PTR timer) {
+    if (!FrameClock::Instance().Start(window, timer)) { ::SetTimer(window, timer, theme::kAnimationTickMs, nullptr); }
+}
+void AnimationFrameSeen(HWND window, UINT_PTR timer) { FrameClock::Instance().Seen(window, timer); }
+void StopAnimation(HWND window, UINT_PTR timer) {
+    FrameClock::Instance().Stop(window, timer);
+    ::KillTimer(window, timer);
+}
+
 namespace {
 constexpr wchar_t kRedrawGuard[] = L"Easnap.NativeRedrawGuard";
 }  // namespace
@@ -257,17 +393,24 @@ void PaintButtonFace(HDC dc, const ButtonPaintState& state) {
     const bool enabled = state.window_enabled || style.preserve_disabled_visual;
     const bool pressed = state.pressed;
     const bool checked = state.checked;
-    COLORREF fill = checked || pressed ? p.pressed : (state.hot ? p.hover : p.raised);
-    COLORREF ink = enabled ? p.text : p.disabled;
-    if (checked && enabled) { ink = p.focus; }
-    if (enabled && style.role == ButtonRole::Primary) { ink = p.accent; }
+    const auto type = state.type;
+    const bool choice = type == BS_CHECKBOX || type == BS_AUTOCHECKBOX || type == BS_RADIOBUTTON || type == BS_AUTORADIOBUTTON;
+    // Colour follows the depth, so face, ink and shadow move as one body.
+    const float sunk = p.high_contrast ? (checked || pressed ? 1.0f : 0.0f) : std::clamp(-state.depth, 0.0f, 1.0f);
+    const float lifted = p.high_contrast ? (state.hot ? 1.0f : 0.0f) : std::clamp((state.depth - 1.0f) / 0.25f, 0.0f, 1.0f);
+    COLORREF fill = theme::Mix(theme::Mix(p.raised, p.hover, lifted), p.pressed, sunk);
+    if (choice && enabled && !p.high_contrast) { fill = theme::Mix(fill, p.accent, theme::kSelectedTint * sunk); }
+    COLORREF ink = !enabled ? p.disabled : choice ? theme::Mix(p.text, p.focus, sunk)
+                                                  : p.text;
+    // The accent itself is too light for text: 2.7:1 on the light face.
+    if (enabled && style.role == ButtonRole::Primary) { ink = p.focus; }
     if (enabled && style.role == ButtonRole::Destructive) { ink = p.error; }
     if (enabled && style.role == ButtonRole::Success) { ink = p.success; }
     if (p.high_contrast && pressed) {
         fill = p.accent;
         ink = p.on_accent;
     }
-    const float face_radius = style.circular ? std::min(face.right - face.left, face.bottom - face.top) / (2 * scale) : theme::kControlRadius;
+    const float face_radius = style.circular || style.swatch ? std::min(face.right - face.left, face.bottom - face.top) / (2 * scale) : theme::kControlRadius;
     theme::DrawMaterial(dc, face, face_radius, scale, fill, state.depth, style.circular);
     if (state.focused && !style.hide_focus_line && !state.focus_cues_hidden) {
         // Keyboard focus is a neutral underline, independent of latched depth.
@@ -291,9 +434,10 @@ void PaintButtonFace(HDC dc, const ButtonPaintState& state) {
             theme::FillRounded(dc, {cx - radius, cy - radius, cx + radius, cy + radius}, radius, ink);
         }
     } else if (style.swatch) {
-        theme::FillRoundedBordered(dc, icon, theme::Scaled(theme::kSwatchRadius, scale), style.content_color, p.control_border, 1);
-        if (checked) { DrawIcon(dc, icon, Icon::Check, GetRValue(style.content_color) + GetGValue(style.content_color) + GetBValue(style.content_color) > theme::kSwatchCheckThreshold ? theme::kSwatchCheckDark : theme::kSwatchCheckLight); }
-    } else if (style.icon != Icon::None) {
+        theme::FillRoundedBordered(dc, icon, size / 2, style.content_color, p.control_border, 1);
+        const LONG mark = size / 6;
+        if (checked) { DrawIcon(dc, {icon.left + mark, icon.top + mark, icon.right - mark, icon.bottom - mark}, Icon::Check, GetRValue(style.content_color) + GetGValue(style.content_color) + GetBValue(style.content_color) > theme::kSwatchCheckThreshold ? theme::kSwatchCheckDark : theme::kSwatchCheckLight); }
+    } else if (style.icon != Icon::None && style.icon_only) {
         DrawIcon(dc, icon, style.icon, ink);
     }
     if (style.dropdown) {
@@ -302,21 +446,41 @@ void PaintButtonFace(HDC dc, const ButtonPaintState& state) {
         DrawIcon(dc, {right - chevron, cy - chevron / 2, right, cy + chevron / 2}, Icon::ChevronDown, ink);
     }
     if (!style.icon_only && !style.swatch) {
+        if (style.icon != Icon::None && (!choice || style.segmented)) {
+            // A command, or one of the modes: icon and caption sit centred as
+            // one. Options keep theirs in a column at the left edge.
+            RECT text{};
+            const HGDIOBJ previous = state.font != nullptr ? ::SelectObject(dc, state.font) : nullptr;
+            ::DrawTextW(dc, state.text, -1, &text, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+            if (previous != nullptr) { ::SelectObject(dc, previous); }
+            const LONG content = size + theme::Scaled(theme::kButtonIconLabelGap, scale) + text.right;
+            icon.left = std::max(icon.left, (face.left + face.right - content) / 2);
+            icon.right = icon.left + size;
+        }
         RECT label = face;
         ::InflateRect(&label, -theme::Scaled(theme::kButtonLabelInset, scale), 0);
         UINT format = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
         if (style.icon != Icon::None) {
+            DrawIcon(dc, icon, style.icon, ink);
             label.left = icon.right + theme::Scaled(theme::kButtonIconLabelGap, scale);
             format = DT_LEFT | DT_VCENTER | DT_SINGLELINE;
         }
-        const auto type = state.type;
-        if ((type == BS_AUTOCHECKBOX || type == BS_AUTORADIOBUTTON || type == BS_RADIOBUTTON) && style.icon == Icon::None && !style.segmented) {
-            RECT check{face.left + theme::Scaled(theme::kButtonCheckInset, scale), cy - theme::Scaled(theme::kButtonCheckSize / 2, scale),
-                       face.left + theme::Scaled(theme::kButtonCheckInset + theme::kButtonCheckSize, scale), cy + theme::Scaled(theme::kButtonCheckSize / 2, scale)};
-            if (checked && type == BS_AUTOCHECKBOX) {
-                DrawIcon(dc, check, Icon::Check, ink);
-            } else if (checked) {
-                theme::FillRounded(dc, check, theme::Scaled(theme::kButtonCheckSize / 2, scale), ink);
+        if (choice && style.icon == Icon::None && !style.segmented) {
+            // The marker is there in both states, so a choice reads as one.
+            const LONG box = theme::Scaled(theme::kButtonCheckSize, scale), left = face.left + theme::Scaled(theme::kButtonCheckInset, scale);
+            const RECT check{left, cy - box / 2, left + box, cy - box / 2 + box};
+            const float marked = enabled ? sunk : checked ? 1.0f
+                                                          : 0.0f;
+            const int stroke = theme::Scaled(theme::kButtonCheckStroke, scale);
+            const COLORREF border = enabled ? theme::Mix(p.muted_text, ink, marked) : ink;
+            if (type == BS_AUTOCHECKBOX || type == BS_CHECKBOX) {
+                theme::FillRoundedBordered(dc, check, theme::Scaled(theme::kButtonCheckRadius, scale), theme::Mix(fill, ink, marked), border, stroke);
+                const LONG mark = box / 8;
+                if (marked > 0.5f) { DrawIcon(dc, {check.left + mark, check.top + mark, check.right - mark, check.bottom - mark}, Icon::Check, fill); }
+            } else {
+                theme::FillRoundedBordered(dc, check, box / 2, fill, border, stroke);
+                const LONG inset = std::lround(static_cast<float>(box) * (0.5f - 0.24f * marked));
+                if (2 * inset < box) { theme::FillRounded(dc, {check.left + inset, check.top + inset, check.right - inset, check.bottom - inset}, (box - 2 * inset) / 2, ink); }
             }
             label.left = check.right + theme::Scaled(theme::kButtonCheckLabelGap, scale);
             format = DT_LEFT | DT_VCENTER | DT_SINGLELINE;
@@ -391,11 +555,32 @@ void AddButtonTooltip(HWND tooltip, HWND owner, HWND button, const StyledButtonR
 namespace {
 /// BufferedTextProc's reference data for an EDIT; a label has 0.
 constexpr DWORD_PTR kBufferedEdit = 1;
+/// A single-line EDIT draws its text at the top of its client area. Shrinks
+/// that area to one line in the middle of `area`.
+void CentreSingleLine(HWND edit, RECT& area) {
+    if ((::GetWindowLongPtrW(edit, GWL_STYLE) & ES_MULTILINE) != 0) { return; }
+    const HDC dc = ::CreateCompatibleDC(nullptr);
+    if (dc == nullptr) { return; }
+    const HGDIOBJ previous = ::SelectObject(dc, reinterpret_cast<HFONT>(::SendMessageW(edit, WM_GETFONT, 0, 0)));
+    TEXTMETRICW metrics{};
+    ::GetTextMetricsW(dc, &metrics);
+    if (previous != nullptr) { ::SelectObject(dc, previous); }
+    ::DeleteDC(dc);
+    const LONG spare = area.bottom - area.top - metrics.tmHeight;
+    if (spare <= 1) { return; }
+    area.top += spare / 2;
+    area.bottom = area.top + metrics.tmHeight;
+}
 LRESULT CALLBACK BufferedTextProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR reference) {
     if (message == WM_PRINT) { return ::DefWindowProcW(hwnd, message, wparam, lparam); }
     if (message == WM_NCDESTROY) {
         ::RemoveWindowSubclass(hwnd, BufferedTextProc, id);
         return ::DefSubclassProc(hwnd, message, wparam, lparam);
+    }
+    if (message == WM_NCCALCSIZE && reference == kBufferedEdit && lparam) {
+        const LRESULT result = ::DefSubclassProc(hwnd, message, wparam, lparam);
+        CentreSingleLine(hwnd, wparam ? reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0] : *reinterpret_cast<RECT*>(lparam));
+        return result;
     }
     if (message == WM_SHOWWINDOW) { NativeRedrawGuard::VisibilityChanged(hwnd, wparam != 0); }
     if (message == WM_PAINT || message == WM_PRINTCLIENT || message == WM_ERASEBKGND) {
@@ -433,7 +618,12 @@ LRESULT CALLBACK BufferedTextProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM
         ::SetWindowLongPtrW(hwnd, GWL_STYLE, ::GetWindowLongPtrW(hwnd, GWL_STYLE) | WS_VISIBLE);
     }
     if (message == theme::kChangedMessage) { ::InvalidateRect(hwnd, nullptr, FALSE); }
-    return ::DefSubclassProc(hwnd, message, wparam, lparam);
+    const LRESULT result = ::DefSubclassProc(hwnd, message, wparam, lparam);
+    if (message == WM_SETFONT && reference == kBufferedEdit) {
+        // Another line height: centre the line again.
+        ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+    return result;
 }
 LRESULT CALLBACK SliderProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR) {
     if (message == WM_NCDESTROY) { ::RemoveWindowSubclass(hwnd, SliderProc, id); }
@@ -485,6 +675,19 @@ LRESULT CALLBACK SliderProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
         message == WM_SETFOCUS || message == WM_KILLFOCUS || message == TBM_SETPOS || message == theme::kChangedMessage) { ::InvalidateRect(hwnd, nullptr, FALSE); }
     return result;
 }
+/// Keeps the EDIT of a combo box to its line of text. As tall as the box, it
+/// covered the field's inner shadow and left a notch where it ended.
+void PlaceComboEdit(HWND combo) {
+    COMBOBOXINFO info{sizeof(info)};
+    if (!::GetComboBoxInfo(combo, &info) || !info.hwndItem || info.hwndItem == combo) { return; }
+    const float scale = ::GetDpiForWindow(combo) / 96.0f;
+    RECT area{};
+    ::GetClientRect(combo, &area);
+    area.left += theme::Scaled(7, scale);
+    area.right = std::max(area.left + 1, info.rcButton.left - theme::Scaled(3, scale));
+    CentreSingleLine(info.hwndItem, area);
+    ::SetWindowPos(info.hwndItem, nullptr, area.left, area.top, area.right - area.left, area.bottom - area.top, SWP_NOZORDER | SWP_NOACTIVATE);
+}
 LRESULT CALLBACK InputProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR) {
     if (message == WM_NCDESTROY) { ::RemoveWindowSubclass(hwnd, InputProc, id); }
     if (message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX) { return ControlBackground(wparam, theme::Current().text); }
@@ -515,10 +718,8 @@ LRESULT CALLBACK InputProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
         if (!info.hwndItem || info.hwndItem == hwnd) {
             theme::DrawLabel(dc, label, value, theme::Current().text, reinterpret_cast<HFONT>(::SendMessageW(hwnd, WM_GETFONT, 0, 0)), DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         }
-        const LONG x = (info.rcButton.left + info.rcButton.right) / 2, y = (r.top + r.bottom) / 2, d = theme::Scaled(3, scale);
-        theme::DrawSolidLine(dc, {x - d, y - 1}, {x, y + d - 1}, theme::Current().text, theme::Scaled(1, scale));
-        theme::DrawSolidLine(dc, {x, y + d - 1}, {x + d, y - 1}, theme::Current().text, theme::Scaled(1, scale));
-
+        const LONG x = (info.rcButton.left + info.rcButton.right) / 2, y = (r.top + r.bottom) / 2, d = theme::Scaled(6, scale);
+        DrawIcon(dc, {x - d, y - d, x + d, y + d}, Icon::ChevronDown, theme::Current().text);
         buffer.Present();
         if (message == WM_PAINT) { ::EndPaint(hwnd, &ps); }
         return 0;
@@ -534,6 +735,7 @@ LRESULT CALLBACK InputProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
         return result;
     }
     const LRESULT result = ::DefSubclassProc(hwnd, message, wparam, lparam);
+    if (combo && (message == WM_SIZE || message == WM_SETFONT || message == CB_SETITEMHEIGHT)) { PlaceComboEdit(hwnd); }
     if (message == WM_NCPAINT || message == WM_PAINT || message == WM_SETFOCUS || message == WM_KILLFOCUS || message == theme::kChangedMessage) {
         HDC dc = ::GetWindowDC(hwnd);
         RECT r{}, client{};
@@ -727,8 +929,16 @@ void StyleTooltip(HWND tooltip) {
     // its native behavior/provider, with application-owned accessible colors.
     ::SetWindowTheme(tooltip, L"", L"");
     ::SetWindowSubclass(tooltip, TooltipProc, kTooltipSubclass, 0);
-    ::SendMessageW(tooltip, TTM_SETMAXTIPWIDTH, 0,
-                   theme::Scaled(theme::kTooltipMaxWidth, static_cast<float>(::GetDpiForWindow(tooltip)) / 96.0f));
+    // Windows draws the class shadow in a window of its own, which cannot be
+    // excluded: it stayed in pictures at the rounded corners.
+    ::SetClassLongPtrW(tooltip, GCL_STYLE, ::GetClassLongPtrW(tooltip, GCL_STYLE) & ~static_cast<ULONG_PTR>(CS_DROPSHADOW));
+    // The classic square frame gives way to the outline TooltipProc draws.
+    ::SetWindowLongPtrW(tooltip, GWL_STYLE, ::GetWindowLongPtrW(tooltip, GWL_STYLE) & ~WS_BORDER);
+    const float scale = static_cast<float>(::GetDpiForWindow(tooltip)) / 96.0f;
+    const LONG x = theme::Scaled(theme::kTooltipMarginX, scale), y = theme::Scaled(theme::kTooltipMarginY, scale);
+    const RECT margin{x, y, x, y};
+    ::SendMessageW(tooltip, TTM_SETMARGIN, 0, reinterpret_cast<LPARAM>(&margin));
+    ::SendMessageW(tooltip, TTM_SETMAXTIPWIDTH, 0, theme::Scaled(theme::kTooltipMaxWidth, scale));
     static_cast<void>(ExcludeFromCapture(tooltip));
     RefreshTooltip(tooltip);
 }

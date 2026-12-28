@@ -95,6 +95,7 @@ inline constexpr std::array<ToolDefinition, kToolCount> kToolDefinitions{{
         .id = ToolId::Rectangle,
         .identifier = kToolButtons.Id(3),
         .toolbar_position = 1,
+        .separator_before = true,
         .name = IDS_EDITOR_TOOL_RECTANGLE,
         .icon = ui::Icon::Rectangle,
         .properties = {.thickness = true},
@@ -111,6 +112,7 @@ inline constexpr std::array<ToolDefinition, kToolCount> kToolDefinitions{{
         .id = ToolId::Text,
         .identifier = kToolButtons.Id(5),
         .toolbar_position = 6,
+        .separator_before = true,
         .name = IDS_EDITOR_TOOL_TEXT,
         .icon = ui::Icon::Text,
         .text_box = true,
@@ -120,7 +122,7 @@ inline constexpr std::array<ToolDefinition, kToolCount> kToolDefinitions{{
     {
         .id = ToolId::Mosaic,
         .identifier = kToolButtons.Id(6),
-        .toolbar_position = 8,
+        .toolbar_position = 9,
         .separator_before = true,
         .name = IDS_EDITOR_TOOL_MOSAIC,
         .icon = ui::Icon::Mosaic,
@@ -148,7 +150,7 @@ inline constexpr std::array<ToolDefinition, kToolCount> kToolDefinitions{{
     {
         .id = ToolId::Spotlight,
         .identifier = kToolButtons.Id(9),
-        .toolbar_position = 9,
+        .toolbar_position = 10,
         .name = IDS_EDITOR_TOOL_SPOTLIGHT,
         .icon = ui::Icon::Spotlight,
         .base_effect = true,
@@ -157,7 +159,7 @@ inline constexpr std::array<ToolDefinition, kToolCount> kToolDefinitions{{
     {
         .id = ToolId::Watermark,
         .identifier = kToolButtons.Id(10),
-        .toolbar_position = 10,
+        .toolbar_position = 8,
         .name = IDS_EDITOR_TOOL_WATERMARK,
         .icon = ui::Icon::Watermark,
         .selectable = false,

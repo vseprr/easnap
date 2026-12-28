@@ -105,8 +105,9 @@ INT_PTR CALLBACK MessageDialogProc(HWND hwnd, UINT message, WPARAM wparam, LPARA
             return TRUE;
         }
         ::SendMessageW(text, WM_SETFONT, reinterpret_cast<WPARAM>(data->font), FALSE);
+        ::SendMessageW(text, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
         HWND focus{};
-        int x = width - dip(20) - row;
+        int x = width - dip(18) - row;  // The faces, not the buttons, end at the margin.
         for (size_t i = 0; i < buttons.size(); ++i) {
             HWND button = ::CreateWindowExW(0, L"BUTTON", buttons[i].label, WS_CHILD | WS_VISIBLE | WS_TABSTOP | (i == default_index ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON),
                                             x, height - dip(60), widths[i], dip(40), hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(buttons[i].value)), ::GetModuleHandleW(nullptr), nullptr);

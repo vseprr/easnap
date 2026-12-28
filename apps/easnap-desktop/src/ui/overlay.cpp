@@ -35,7 +35,7 @@ constexpr UINT kNoticeTimeoutMs = 2600;
 /// insets add up to 52 (face 6, icon inset 10, icon 18, gap 6, label inset 6,
 /// and 6 more on the right); the island has always used 60. Not derived from
 /// the button metrics, so the mode buttons keep their width.
-constexpr float kModeButtonAllowance = 60.0f;
+constexpr float kModeButtonAllowance = 64.0f;
 /// Shortest the document scroll thumb gets, in DIP.
 constexpr float kScrollThumbMinimum = 24.0f;
 
@@ -57,8 +57,8 @@ struct ModeButtonRow {
 };
 /// The mode buttons, left to right: creation, control identifier and tab order.
 constexpr std::array<ModeButtonRow, 3> kModeButtons{{
-    {CaptureMode::Screenshot, Icon::Rectangle, IDS_MODE_SCREENSHOT},
-    {CaptureMode::Scrollshot, Icon::Scissors, IDS_MODE_SCROLLSHOT, IDS_MODE_SCROLLSHOT_UNSUPPORTED},
+    {CaptureMode::Screenshot, Icon::Screenshot, IDS_MODE_SCREENSHOT},
+    {CaptureMode::Scrollshot, Icon::Scrollshot, IDS_MODE_SCROLLSHOT, IDS_MODE_SCROLLSHOT_UNSUPPORTED},
     {CaptureMode::Record, Icon::Record, IDS_MODE_RECORD},
 }};
 static_assert(kModeIslandButtons.count == static_cast<int>(kModeButtons.size()));

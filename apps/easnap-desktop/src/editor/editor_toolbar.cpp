@@ -30,7 +30,7 @@ void EditorToolbar::Build(float available_width, float scale) {
     flow.x = flow.pad + ui::theme::kIslandGripWidth * s;
     for (const ToolId tool : kToolbarOrder) {
         const ToolDefinition& definition = Tool(tool);
-        if (definition.separator_before) { separators_.push_back(flow.Separator(8 * s)); }
+        if (definition.separator_before) { separators_.push_back(flow.Separator(kGroupGap * s)); }
         ToolbarItem item;
         item.tool = tool;
         item.identifier = definition.identifier;
@@ -49,10 +49,12 @@ void EditorToolbar::Build(float available_width, float scale) {
         item.label = item.tooltip = strings::Get(ButtonLook(item.identifier).tooltip);
         item.rect = flow.Place(kCommandButton * s);
         items_.push_back(item);
-        separators_.push_back(flow.Separator(8 * s));
+        separators_.push_back(flow.Separator(kGroupGap * s));
     }
+    // Three groups: the drawing's history, how it is shown, and what becomes of it.
     constexpr int commands[] = {kCommandUndo, kCommandRedo, kCommandClear, kCommandTheme, kCommandPin, kCommandSave, kCommandCancel, kCommandCopy};
     for (const int command : commands) {
+        if (command == kCommandTheme || command == kCommandSave) { separators_.push_back(flow.Separator(kGroupGap * s)); }
         ToolbarItem item;
         item.kind = ToolbarItem::Kind::Command;
         item.command = command;

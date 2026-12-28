@@ -39,14 +39,14 @@ All in `ui/ui_theme.h`, in device-independent pixels unless noted.
 
 | To change | Symbol |
 |---|---|
-| Icon grid and stroke | `kIconGrid`, `kIconStroke`, `kIconOutlineStroke` |
-| Styled button insets, icon box, chevron, check marker, focus underline | `kButtonFaceInset` … `kButtonFocusInset` (used by `PaintButtonFace` and `ButtonContentWidth` alike), `kSwatchRadius` |
-| Button and island animation timings (ms) | `kButtonSettleMs`, `kButtonPressMs`, `kButtonCheckMs`, `kButtonHoverMs`, `kAnimationTickMs`, `kIslandFadeMs` |
+| Icon grid and stroke | `kIconGrid`, `kIconStroke` |
+| Styled button insets, icon box, chevron, check marker, focus underline | `kButtonFaceInset` … `kButtonFocusInset` (used by `PaintButtonFace` and `ButtonContentWidth` alike), `kSelectedTint` |
+| Button and island animation timings (ms) | `kButtonPressMs`, `kButtonReleaseMs`, `kButtonCheckMs`, `kButtonHoverMs`, `kAnimationTickMs`, `kIslandFadeMs` |
 | Grips | `kIslandGripWidth` (mode, editor and Scrollshot islands), `kPanelGripWidth` (recording panel); two values on purpose |
 | Gap and margin of islands | `kIslandGap`, `kIslandMargin` |
 | Custom caption | `kCaptionHeight` (read through `kWindowChromeHeight` in `ui/window_chrome.h`), `kCaptionButtonSize`, `kCaptionButtonGap`, `kResizeEdge`, `kCaptionTitleInset`, `kCaptionTitleReserveResizable`, `kCaptionTitleReserveFixed` |
 | Owner-drawn menus | `kMenuItemHeight` … `kMenuArrowSize` |
-| Tooltip width | `kTooltipMaxWidth` |
+| Tooltip width, margins and radius | `kTooltipMaxWidth`, `kTooltipMarginX`, `kTooltipMarginY`, `kTooltipRadius` |
 | Font sizes | `kBodyFontSize`, `kHeadingFontSize`, `kDialogFontSize`, `kTrimFontSize`; fonts are made by `CreateUiFont` |
 | Panel and control radii, mode buttons, handles, magnifier | `kPanelRadius`, `kControlRadius`, `kPaletteButton*`, `kHandleSize`, `kHandleHitRadius`, `kMagnifier*` |
 

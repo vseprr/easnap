@@ -48,12 +48,12 @@ enum TrimButton : size_t {
 /// which is only closed and never deleted (ADR-040).
 constexpr std::array<StyledButtonRow, kTrimButtonCount> kTrimButtons{{
     {kTrimPlayPause, WS_TABSTOP | BS_PUSHBUTTON, IDS_TRIM_PLAY_BUTTON, {Icon::Play}, 0, Icon::Pause, IDS_TRIM_PAUSE_BUTTON},
-    {kTrimSetIn, WS_TABSTOP | BS_PUSHBUTTON, IDS_TRIM_SET_IN_BUTTON},
-    {kTrimSetOut, WS_TABSTOP | BS_PUSHBUTTON, IDS_TRIM_SET_OUT_BUTTON},
+    {kTrimSetIn, WS_TABSTOP | BS_PUSHBUTTON, IDS_TRIM_SET_IN_BUTTON, {Icon::TrimIn}},
+    {kTrimSetOut, WS_TABSTOP | BS_PUSHBUTTON, IDS_TRIM_SET_OUT_BUTTON, {Icon::TrimOut}},
     {IDOK, WS_TABSTOP | BS_DEFPUSHBUTTON, IDS_TRIM_SAVE_BUTTON, {Icon::Save, ButtonRole::Primary}},
     {kTrimCopy, WS_TABSTOP | BS_PUSHBUTTON, IDS_TRIM_COPY_BUTTON, {Icon::Copy}},
     {kTrimCancelExport, WS_TABSTOP | BS_PUSHBUTTON, IDS_TRIM_CANCEL_EXPORT_BUTTON},
-    {IDCANCEL, WS_TABSTOP | BS_PUSHBUTTON, IDS_TRIM_DISCARD_BUTTON, {Icon::Discard}, 0, Icon::None, IDS_EXTERNAL_TRIM_CLOSE_BUTTON},
+    {IDCANCEL, WS_TABSTOP | BS_PUSHBUTTON, IDS_TRIM_DISCARD_BUTTON, {Icon::Clear}, 0, Icon::Discard, IDS_EXTERNAL_TRIM_CLOSE_BUTTON},
 }};
 
 constexpr DWORD kWindowStyle = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
@@ -717,6 +717,7 @@ bool TrimWindow::CreateControls() {
             ES_READONLY,
         0, 0, 1, 1, hwnd_, nullptr, ::GetModuleHandleW(nullptr), nullptr);
     if (status_ && !StyleLabel(status_)) { return false; }
+    ::SendMessageW(status_, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
     timeline_ = ::CreateWindowExW(
         0, kTimelineClassName, strings::Get(IDS_TRIM_TIMELINE_NAME),
         WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 1, 1, hwnd_, nullptr,

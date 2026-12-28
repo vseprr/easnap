@@ -106,6 +106,11 @@ public:
     /// Lays out the property island of the context tool in rows that fit
     /// `available_width` pixels, and measures the tallest one any tool shows.
     void Build(float available_width);
+    /// Bracket the change from one tool's properties to another's, after
+    /// Build. Between them the island is transparent if its layout changed;
+    /// afterwards it appears complete.
+    void BeginContentChange();
+    void EndContentChange();
     /// The room the tools island takes with, below it, the tallest property
     /// island any tool shows (ui/island_layout.h).
     [[nodiscard]] SIZE GroupSize() const noexcept;
@@ -171,13 +176,19 @@ private:
     std::vector<RECT> context_separators_;
     std::vector<std::pair<int, RECT>> context_fields_;
     ULONGLONG brush_hover_started_{0}, brush_leave_started_{0};
-    bool syncing_context_{false}, repositioning_{false}, brush_popup_open_{false};
+    bool syncing_context_{false}, layout_changed_{false}, content_changing_{false}, repositioning_{false}, brush_popup_open_{false};
     int context_height_{0}, context_width_{0};
     /// Height of the tallest property island any tool shows; the islands keep
     /// room for it around the frame.
     int reserved_context_height_{0};
     bool context_visible_{false};
-    ULONGLONG context_fade_started_{0};
+    double context_fade_started_{0};
+    /// Composed frames the island still waits, transparent, before it fades in.
+    static constexpr int kFramesBeforeFade = 2;
+    /// Too faint to see. At 0 Windows would hand the pointer to the window
+    /// below, so a field under a resting pointer would miss it.
+    static constexpr BYTE kUnseenAlpha = 1;
+    int context_fade_hold_{0};
 };
 
 }  // namespace easnap::editor

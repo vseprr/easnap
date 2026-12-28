@@ -205,6 +205,7 @@ void ScreenshotEditor::SyncToolbarControls() const {
 void ScreenshotEditor::ReflowToolbar() {
     if (!hwnd_) { return; }
     BuildToolbar(static_cast<float>(toolbar_.client_width()));
+    context_panel_.BeginContentChange();
     const int height = toolbar_.height();
     RECT current{};
     ::GetWindowRect(hwnd_, &current);
@@ -216,6 +217,7 @@ void ScreenshotEditor::ReflowToolbar() {
     SyncToolbarControls();
     context_panel_.Sync();
     context_panel_.Place(!island_user_positioned_);
+    context_panel_.EndContentChange();
 }
 
 bool ScreenshotEditor::ProcessDialogMessage(MSG& message) const {
@@ -370,7 +372,7 @@ bool ScreenshotEditor::CreateWindows(const RECT& screen_region, HWND owner) {
                                                  static_cast<int>(window.right - window.left), 48, hwnd_, nullptr, ::GetModuleHandleW(nullptr), this));
     // This title identifies the pop-up to tests (FindWindow); it is not localized.
     context_panel_.AdoptBrushPopup(::CreateWindowExW(kEditorExStyle, kEditorClassName, L"Brush sizes", kEditorStyle, window.left, window.bottom,
-                                                     static_cast<int>(132 * scale_), static_cast<int>((kToolbarRowHeight + 6) * scale_), hwnd_, nullptr, ::GetModuleHandleW(nullptr), this));
+                                                     static_cast<int>(kBrushPopupWidth * scale_), static_cast<int>((kToolbarRowHeight + 6) * scale_), hwnd_, nullptr, ::GetModuleHandleW(nullptr), this));
     if (context_panel_.brush_popup()) { static_cast<void>(ui::ExcludeFromCapture(context_panel_.brush_popup())); }
     if (!context_panel_.island() || !context_panel_.brush_popup() || !CreateToolbarControls()) {
         Destroy();

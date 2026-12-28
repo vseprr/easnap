@@ -44,7 +44,7 @@ private:
 namespace {
 /// Fills the tokens derived from the base colours of `palette`.
 Palette WithDerivedTokens(Palette palette) noexcept {
-    palette.separator = palette.high_contrast ? palette.text : Mix(palette.panel, palette.text, 0.55f);
+    palette.separator = palette.high_contrast ? palette.text : Mix(palette.panel, palette.text, 0.24f);
     palette.scroll_thumb = Mix(palette.panel, palette.text, 0.55f);
     return palette;
 }

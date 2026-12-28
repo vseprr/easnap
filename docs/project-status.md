@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-11-18
+**Updated:** 2026-12-28
 
 The current state of the implementation: what is built, what was actually
 validated, what is open and the next slice. Read it with the
@@ -19,6 +19,26 @@ This file keeps no per-release sections.
 - The Release workflow passed at the first attempt and the packages were
   verified before publication
   ([records](releases/validation-history.md#validation-of-v132)).
+
+## Visual polish (branch `ui/visual-polish`)
+
+In progress, not released; awaiting the owner's review. The decisions are in
+[ADR-044](decisions/ADR-044-icon-set-and-frame-paced-motion.md).
+
+- **Implemented.** A redrawn icon set on one grid; tools grouped by kind on
+  the editor toolbar; aligned text, field and button edges on every island and
+  dialog and in the trim window; button motion paced by the compositor, with
+  colours that follow the depth; a tinted face for selected choices; readable
+  coral on primary buttons; rounded tooltips; the property island no longer
+  shows a half-painted frame when a tool changes.
+- **Validated.** Fast tier on the host (32 of 32). Lab Full
+  `20261228-233043-full`: 69 of 69; `real_desktop_recording_session` passed on
+  retry after it counted too few capture attempts. The run before it failed
+  `annotation_editing_native` and showed that a fully transparent property
+  island let the pointer through; corrected.
+- **Not validated.** The smoothness of the motion on a physical display, and
+  the redrawn windows at 150 %. The pictures in the README show the old
+  interface.
 
 ## Structure refactor (branch `refactor/structure`)
 

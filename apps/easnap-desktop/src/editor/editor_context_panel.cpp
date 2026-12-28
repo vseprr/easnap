@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cwchar>
 #include <cwctype>
+#include <utility>
 
 #include "editor/annotation_tools.h"
 #include "editor/context_panel_layout.h"
@@ -46,8 +47,9 @@ HWND EditorContextPanel::Control(int id) const {
 }
 
 void EditorContextPanel::Build(float available_width) {
-    items_.clear();
-    context_fields_.clear();
+    const auto items = std::exchange(items_, {});
+    const auto fields = std::exchange(context_fields_, {});
+    const int width = context_width_, height = context_height_;
     context_separators_.clear();
     const float s = owner_.island_scale();
     const HFONT font = owner_.island_font();
@@ -56,6 +58,13 @@ void EditorContextPanel::Build(float available_width) {
     context_visible_ = PropertiesOf(tool).island;
     context_width_ = static_cast<int>(std::ceil(std::min(available_width, std::max(widest, 200 * s))));
     context_height_ = context_visible_ ? static_cast<int>(std::ceil(context_height)) : 0;
+    const auto same_item = [](const ToolbarItem& a, const ToolbarItem& b) {
+        return a.identifier == b.identifier && a.rect.left == b.rect.left && a.rect.top == b.rect.top && a.rect.right == b.rect.right && a.rect.bottom == b.rect.bottom;
+    };
+    const auto same_field = [](const auto& a, const auto& b) { return a.first == b.first && ::EqualRect(&a.second, &b.second) != FALSE; };
+    layout_changed_ = width != context_width_ || height != context_height_ ||
+                      !std::equal(items.begin(), items.end(), items_.begin(), items_.end(), same_item) ||
+                      !std::equal(fields.begin(), fields.end(), context_fields_.begin(), context_fields_.end(), same_field);
     // The islands are placed around the frame with room for the tallest
     // property island any tool shows, so choosing a tool never moves them.
     float tallest = context_height;
@@ -69,6 +78,31 @@ void EditorContextPanel::Build(float available_width) {
         tallest = std::max(tallest, LayOutContextPanel(entry, available_width, s, font, scratch_items, scratch_fields, scratch_separators).first);
     }
     reserved_context_height_ = static_cast<int>(std::ceil(tallest));
+}
+
+void EditorContextPanel::BeginContentChange() {
+    if (!layout_changed_ || !context_ || !::IsWindowVisible(context_)) { return; }
+    content_changing_ = true;
+    // Nothing of the island is seen until all of it is in place: controls
+    // move and paint one by one, and a composed frame in between showed the
+    // old outline, an empty size field and leftover swatches.
+    ::SetLayeredWindowAttributes(context_, 0, kUnseenAlpha, LWA_ALPHA);
+}
+
+void EditorContextPanel::EndContentChange() {
+    if (!content_changing_) { return; }
+    content_changing_ = false;
+    if (!::IsWindowVisible(context_)) { return; }
+    ::RedrawWindow(context_, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    if (ui::theme::AnimationsEnabled()) {
+        // Windows composes the resized window with its previous picture for a
+        // frame or two after it was painted; the fade starts behind them.
+        context_fade_hold_ = kFramesBeforeFade;
+        context_fade_started_ = ui::AnimationNow();
+        ui::StartAnimation(context_, kContextFadeTimer);
+    } else {
+        ::SetLayeredWindowAttributes(context_, 0, 255, LWA_ALPHA);
+    }
 }
 
 SIZE EditorContextPanel::GroupSize() const noexcept {
@@ -351,13 +385,14 @@ void EditorContextPanel::Place(bool follow_frame) {
     ui::RoundWindow(tools);
     const bool show = owner_.islands_shown() && !owner_.frame_interacting() && context_visible_;
     if (show && !::IsWindowVisible(context_) && ui::theme::AnimationsEnabled()) {
-        context_fade_started_ = ::GetTickCount64();
-        ::SetLayeredWindowAttributes(context_, 0, 0, LWA_ALPHA);
-        ::SetTimer(context_, kContextFadeTimer, ui::theme::kAnimationTickMs, nullptr);
+        context_fade_started_ = ui::AnimationNow();
+        ::SetLayeredWindowAttributes(context_, 0, kUnseenAlpha, LWA_ALPHA);
+        ui::StartAnimation(context_, kContextFadeTimer);
     }
     if (!show) {
-        ::KillTimer(context_, kContextFadeTimer);
+        ui::StopAnimation(context_, kContextFadeTimer);
         context_fade_started_ = 0;
+        context_fade_hold_ = 0;
         ::SetLayeredWindowAttributes(context_, 0, 255, LWA_ALPHA);
     }
     ::ShowWindow(context_, show ? SW_SHOWNOACTIVATE : SW_HIDE);
@@ -379,7 +414,7 @@ void EditorContextPanel::ShowBrushPopup(bool show) {
         RECT anchor{}, context{};
         ::GetWindowRect(Control(kBrushMethodButton), &anchor);
         ::GetWindowRect(context_, &context);
-        const LONG width = ui::theme::Scaled(132, scale), height = ui::theme::Scaled(kToolbarRowHeight + 6, scale), gap = ui::theme::Scaled(ui::theme::kIslandGap, scale);
+        const LONG width = ui::theme::Scaled(kBrushPopupWidth, scale), height = ui::theme::Scaled(kToolbarRowHeight + 6, scale), gap = ui::theme::Scaled(ui::theme::kIslandGap, scale);
         const auto work = platform::MonitorForRect(anchor).work_area;
         const LONG center = (anchor.left + anchor.right) / 2, callout = ui::theme::Scaled(6, scale);
         const LONG top = context.bottom + gap;
@@ -414,8 +449,10 @@ void EditorContextPanel::OnBrushMethodHover() {
 }
 
 void EditorContextPanel::StopForDialog() {
-    ::KillTimer(context_, kContextFadeTimer);
+    ui::StopAnimation(context_, kContextFadeTimer);
     context_fade_started_ = 0;
+    context_fade_hold_ = 0;
+    ::SetLayeredWindowAttributes(context_, 0, 255, LWA_ALPHA);
     ::KillTimer(context_, kWatermarkClearHoverTimer);
     ::SendMessageW(Control(kFontSizeCombo), CB_SHOWDROPDOWN, FALSE, 0);
 }
@@ -449,7 +486,7 @@ std::optional<LRESULT> EditorContextPanel::HandleMessage(HWND hwnd, UINT message
         case WM_MEASUREITEM: {
             auto* measure = reinterpret_cast<MEASUREITEMSTRUCT*>(lparam);
             if (measure && measure->CtlType == ODT_COMBOBOX) {
-                measure->itemHeight = ui::theme::Scaled(32, owner_.island_scale());
+                measure->itemHeight = ui::theme::Scaled(28, owner_.island_scale());
                 return TRUE;
             }
             break;
@@ -482,11 +519,19 @@ void EditorContextPanel::OnBrushHoverTimer() {
 }
 
 void EditorContextPanel::OnFadeTimer() {
-    const float progress = std::clamp(static_cast<float>(::GetTickCount64() - context_fade_started_) / ui::theme::kIslandFadeMs, 0.0f, 1.0f);
-    ::SetLayeredWindowAttributes(context_, 0, static_cast<BYTE>(255 * progress), LWA_ALPHA);
+    if (context_fade_hold_ > 0 && ui::theme::AnimationsEnabled()) {
+        --context_fade_hold_;
+        context_fade_started_ = ui::AnimationNow();
+        ui::AnimationFrameSeen(context_, kContextFadeTimer);
+        return;
+    }
+    const float progress = ui::AnimationProgress(context_fade_started_, ui::theme::kIslandFadeMs);
+    ::SetLayeredWindowAttributes(context_, 0, std::max(kUnseenAlpha, static_cast<BYTE>(255 * progress)), LWA_ALPHA);
     if (progress >= 1 || !ui::theme::AnimationsEnabled()) {
-        ::KillTimer(context_, kContextFadeTimer);
+        ui::StopAnimation(context_, kContextFadeTimer);
         ::SetLayeredWindowAttributes(context_, 0, 255, LWA_ALPHA);
+    } else {
+        ui::AnimationFrameSeen(context_, kContextFadeTimer);
     }
 }
 

@@ -320,7 +320,7 @@ public:
         const int desired_width = ScaleDip((active ? kActivePanelWidthDip : kPanelWidthDip) + stop_extra, scale);
         const int client_width = std::min(desired_width, static_cast<int>(available.right - available.left));
         const bool narrow = client_width < ScaleDip(340, scale);
-        const int client_height_dip = configuring ? (narrow ? 344 : 296) + (error_.empty() ? 0 : 60) : 60;
+        const int client_height_dip = configuring ? (narrow ? 308 : 268) + (error_.empty() ? 0 : 60) : 60;
         const int client_height = ScaleDip(client_height_dip, scale);
         RECT outer{0, 0, client_width, client_height};
         AdjustPanelRect(outer, monitor.dpi);
@@ -737,30 +737,47 @@ private:
         };
         if (owner_.state_ == app::SessionState::RecordingConfiguring) {
             const int content = width - 32;
-            move(title_, 20, 16, content - 48, 24);
-            move(appearance_, width - 52, 8, 36, 36);
+            // Text starts where the button faces do, 6 DIPs inside the buttons.
+            constexpr int kText = 22;
+            const int second = narrow ? 16 : 16 + content / 2, second_row = narrow ? 204 : 164;
+            const int last_row = second_row + 48;
+            move(title_, kText, 16, content - 60, 24);
+            move(appearance_, width - 56, 8, 40, 40);
             move(start_, 16, 48, content, 48);
-            move(format_mp4_, 16, 104, content / 2 - 2, 36);
-            move(format_gif_, 18 + content / 2, 104, content / 2 - 2, 36);
-            move(audio_label_, 20, 152, content, 20);
-            move(gif_quality_label_, 20, 152, content, 20);
-            const int half = narrow ? content : content / 2 - 2;
-            move(audio_system_, 16, 176, half, 40);
-            move(gif_high_quality_, 16, 176, half, 40);
-            move(audio_microphone_, narrow ? 16 : 18 + content / 2, narrow ? 224 : 176, half, 40);
-            move(gif_low_size_, narrow ? 16 : 18 + content / 2, narrow ? 224 : 176, half, 40);
-            move(include_cursor_, 16, narrow ? 288 : 240, content - 88, 40);
-            move(cancel_, width - 96, narrow ? 288 : 240, 80, 40);
-            if (!error_.empty()) { move(status_, 20, narrow ? 336 : 288, content - 8, 56); }
+            move(format_mp4_, 16, 96, content / 2, 40);
+            move(format_gif_, 16 + content / 2, 96, content / 2, 40);
+            move(audio_label_, kText, 144, content - 12, 20);
+            move(gif_quality_label_, kText, 144, content - 12, 20);
+            const int half = narrow ? content : content / 2;
+            move(audio_system_, 16, 164, half, 40);
+            move(gif_high_quality_, 16, 164, half, 40);
+            move(audio_microphone_, second, second_row, half, 40);
+            move(gif_low_size_, second, second_row, half, 40);
+            move(include_cursor_, 16, last_row, content - 92, 40);
+            move(cancel_, 16 + content - 92, last_row, 92, 40);
+            if (!error_.empty()) { move(status_, kText, last_row + 44, content - 12, 56); }
         } else if (owner_.state_ == app::SessionState::RecordingFinalizing) {
             move(status_, 36, 8, width - 52, 44);
+            // Centred, whether it takes one line or two.
+            RECT box{};
+            ::GetWindowRect(status_, &box);
+            wchar_t text[256]{};
+            ::GetWindowTextW(status_, text, ARRAYSIZE(text));
+            RECT lines{0, 0, box.right - box.left, 0};
+            if (HDC dc = ::CreateCompatibleDC(nullptr)) {
+                const HGDIOBJ previous = ::SelectObject(dc, reinterpret_cast<HFONT>(::SendMessageW(status_, WM_GETFONT, 0, 0)));
+                ::DrawTextW(dc, text, -1, &lines, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+                ::SelectObject(dc, previous);
+                ::DeleteDC(dc);
+            }
+            const int shown = std::min(static_cast<int>(lines.bottom), client_height);
+            ::MoveWindow(status_, ScaleDip(36, scale), (client_height - shown) / 2, box.right - box.left, shown, TRUE);
         } else {
             const int stop = StopButtonWidthDip(scale);
             move(pause_resume_, 28, 10, 40, 40);
             move(elapsed_, 72, 10, width - 84 - stop, 40);
             move(stop_, width - 8 - stop, 10, stop, 40);
         }
-        static_cast<void>(client_height);
     }
 
     void LayoutBoundaries(float scale) {

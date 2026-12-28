@@ -43,7 +43,7 @@ enum ScrollshotButton : size_t {
 /// the island tells them apart by its view. Every button but Start has a
 /// tooltip, the same text as its caption.
 constexpr std::array<StyledButtonRow, kScrollshotButtonCount> kScrollshotButtons{{
-    {IDOK, WS_TABSTOP | WS_GROUP | BS_DEFPUSHBUTTON, IDS_SCROLLSHOT_START, {Icon::Scissors, ButtonRole::Primary}},
+    {IDOK, WS_TABSTOP | WS_GROUP | BS_DEFPUSHBUTTON, IDS_SCROLLSHOT_START, {Icon::Scrollshot, ButtonRole::Primary}},
     {kScrollshotHelp, WS_TABSTOP | BS_PUSHBUTTON, IDS_SCROLLSHOT_HELP, {Icon::Help, ButtonRole::Standard, true}, IDS_SCROLLSHOT_HELP},
     {kScrollshotEdit, WS_TABSTOP | WS_GROUP | BS_PUSHBUTTON, IDS_SCROLLSHOT_EDIT, {Icon::Pen, ButtonRole::Standard, true}, IDS_SCROLLSHOT_EDIT},
     {kScrollshotSave, WS_TABSTOP | BS_PUSHBUTTON, IDS_SCROLLSHOT_SAVE, {Icon::Save, ButtonRole::Standard, true}, IDS_SCROLLSHOT_SAVE},
@@ -56,7 +56,7 @@ constexpr std::array<StyledButtonRow, kScrollshotButtonCount> kScrollshotButtons
 constexpr float kPreviewWidth = 160.0f;
 constexpr float kPreviewPadding = 4.0f;
 constexpr float kIslandHeight = 72.0f;
-constexpr float kStartHeight = 56.0f;
+constexpr float kStartHeight = 48.0f;
 constexpr float kButton = 40.0f;
 constexpr float kStatusWidth = 250.0f;
 
@@ -200,16 +200,7 @@ public:
             ::MoveWindow(start_, grip, button_top, start_width, button, TRUE);
             ::MoveWindow(help_, grip + start_width + button_gap, button_top, button, button, TRUE);
         } else {
-            const LONG text_left = grip + theme::Scaled(4, scale);
-            const LONG text_width = status_width - theme::Scaled(4, scale);
-            ::MoveWindow(size_, text_left, theme::Scaled(8, scale), text_width, theme::Scaled(20, scale), TRUE);
-            // Room for two lines of the message as the font draws them: its
-            // pixel height does not follow the scale exactly, and 36 DIP held
-            // two lines at 125 % but not at 150 %.
-            const LONG message_top = theme::Scaled(28, scale);
-            const LONG message_height = std::min<LONG>(
-                height - message_top, std::max<LONG>(theme::Scaled(36, scale), 2 * LineHeight(ui_font_)));
-            ::MoveWindow(message_, text_left, message_top, text_width, message_height, TRUE);
+            PlaceStatus(scale);
             LONG x = grip + status_width + padding;
             for (HWND control : {edit_, save_, discard_, copy_}) {
                 ::MoveWindow(control, x, button_top, button, button, TRUE);
@@ -220,11 +211,34 @@ public:
         ::InvalidateRect(island_, nullptr, FALSE);
     }
 
+    /// The size and the message below it, centred as one block whether the
+    /// message takes one line or two.
+    void PlaceStatus(float scale) {
+        const LONG height = theme::Scaled(kIslandHeight, scale), left = theme::Scaled(theme::kIslandGripWidth, scale) + theme::Scaled(4, scale);
+        const LONG width = theme::Scaled(kStatusWidth, scale) - theme::Scaled(4, scale), size_height = theme::Scaled(20, scale);
+        wchar_t text[512]{};
+        ::GetWindowTextW(message_, text, ARRAYSIZE(text));
+        RECT lines{0, 0, width, 0};
+        if (HDC dc = ::CreateCompatibleDC(nullptr)) {
+            const HGDIOBJ previous = ::SelectObject(dc, ui_font_);
+            ::DrawTextW(dc, text, -1, &lines, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL);
+            ::SelectObject(dc, previous);
+            ::DeleteDC(dc);
+        }
+        // Lines as the font draws them: their pixel height does not follow the
+        // scale exactly, and 36 DIP held two lines at 125 % but not at 150 %.
+        const LONG message_height = std::clamp<LONG>(lines.bottom, LineHeight(ui_font_), std::max<LONG>(LineHeight(ui_font_), height - size_height));
+        const LONG top = std::max<LONG>(0, (height - size_height - message_height) / 2);
+        ::MoveWindow(size_, left, top, width, size_height, TRUE);
+        ::MoveWindow(message_, left, top + size_height, width, message_height, TRUE);
+    }
+
     void SetStatus(const std::wstring& size, const std::wstring& message, bool warning) {
         if (island_ == nullptr) { return; }
         warning_ = warning;
         ::SetWindowTextW(size_, size.c_str());
         ::SetWindowTextW(message_, message.c_str());
+        if (owner_.view_ == View::Capture) { PlaceStatus(scale_); }
         ::InvalidateRect(message_, nullptr, FALSE);
     }
 

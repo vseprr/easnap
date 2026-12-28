@@ -779,6 +779,7 @@ int Run() {
                 CheckExcluded(tooltip);
                 RECT rect{};
                 ::GetWindowRect(tooltip, &rect);
+                ::InflateRect(&rect, 12, 12);  // A shadow falls outside the window.
                 for (const bool through_provider : {true, false}) {
                     platform::BgraImage image;
                     capture::DesktopSnapshot fixed;

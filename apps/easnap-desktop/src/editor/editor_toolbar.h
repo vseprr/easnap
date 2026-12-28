@@ -12,14 +12,22 @@
 #include <optional>
 #include <vector>
 
+#include "editor/annotation_tools.h"
 #include "editor/toolbar_item.h"
 
 namespace easnap::editor {
 
+/// Commands on the tools island: Scrollshot and the eight after it.
+inline constexpr int kToolbarCommandCount = 9;
+/// Groups on the tools island: pointer, shapes, text, effects, Scrollshot,
+/// history, view and result.
+inline constexpr int kToolbarGroupCount = 8;
 /// Preferred tools island width in device-independent pixels, clamped to the
-/// current monitor. One row of tools and commands, with 28 DIPs to spare
-/// after the last command.
-inline constexpr float kIslandWidth = 870.0f;
+/// current monitor: exactly one row of tools and commands, and one DIP for
+/// the rounding of their positions.
+inline constexpr float kIslandWidth = 2 * kEdgePadding + ui::theme::kIslandGripWidth +
+                                      static_cast<float>(kToolCount) * kToolButton + kToolbarCommandCount * kCommandButton +
+                                      (kToolbarGroupCount - 1) * kGroupGap + 1.0f;
 
 /// What the tools island's buttons show at one moment.
 struct ToolbarStatus {
