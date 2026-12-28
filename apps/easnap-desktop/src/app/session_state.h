@@ -26,7 +26,7 @@
 #include "platform/screen_geometry.h"
 #include "ui/capture_mode.h"
 #include "ui/control_ids.h"
-#include "ui/native_controls.h"
+#include "ui/image_destination.h"
 
 namespace easnap::ui {
 class OverlayController;

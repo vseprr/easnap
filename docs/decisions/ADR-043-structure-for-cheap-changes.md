@@ -107,8 +107,9 @@ identifiers are unchanged; buttons without a tooltip still have none.
 
 Each icon is a `DrawIcon<Name>` function in `ui/icons.cpp`, chosen from
 `kIconPainters`. The message dialogs moved to `ui/message_dialog.cpp` and the
-custom caption to `ui/window_chrome.cpp`; `ui/native_controls.cpp` keeps the
-styled controls (971 lines).
+custom caption to `ui/window_chrome.cpp`; `ui/native_controls.cpp` kept the
+styled controls (971 lines) until the
+[amendment of 2026-12-28](#amendment-2026-12-28-shared-controls-split).
 
 ### The theme owns shared values; pixels do not change
 
@@ -178,6 +179,21 @@ would rerun every test linking that folder where today only the tests that
 list the edited file rerun: selection would degrade from per test to per
 library. Revisit after `/Brepro` is added to the project options and two
 clean builds are shown to give identical executable hashes.
+
+### Amendment 2026-12-28: shared controls split
+
+`ui/native_controls` had grown to 1,181 lines again and is gone. Its code
+moved unchanged into one unit per concern: `ui/animation` (the frame clock),
+`ui/buttons`, `ui/form_controls`, `ui/tooltip`, `ui/popup_menu`,
+`ui/capture_exclusion`, `ui/pointer`, `ui/image_destination` and
+`ui/native_window` (helpers any native window uses). There is no umbrella
+header: a file includes the units it uses. The popup depth and the swallowed
+keys and clicks stay private to `ui/popup_menu.cpp`, the frame clock to
+`ui/animation.cpp`.
+
+The application and the 12 tests that compile these files read them from one
+CMake list, `EASNAP_CONTROL_SOURCES`. It is a source list and not a static
+library, for the reason given above.
 
 ## Consequences
 

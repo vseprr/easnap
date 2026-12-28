@@ -66,8 +66,10 @@ both palettes; `ui_modernization_native` asserts this (`PaletteContrast`).
 
 All application-owned backgrounds are uniform solid colors. Raised/recessed
 shading stays local to components; there are no panel gradients or raster grids.
-Primary actions use coral text/icons on the neutral material. Selected controls retain the deepest
-pressed material state (depth -1), with coral icons/text and no coral border.
+Primary actions use the `focus` coral for text and icons on the neutral
+material; the accent itself is too light for text. Selected controls retain the
+deepest pressed material state (depth -1), with coral icons/text, a face that
+leans 14 % towards the accent and no coral border.
 Keyboard focus uses a neutral underline except on the mode island, where the
 selected recess identifies the choice. Radio/check markers have no surrounding
 material box. Radio/check semantics stay native. Disabled controls expose native disabled state and
@@ -89,9 +91,11 @@ their blur support; a horizontally constant center strip stretches without
 changing the pixels. Theme switches cannot reuse stale colors. The 768-case
 material-parity check preserves the pre-optimization production raster hash.
 
-Buttons retarget local 15 ms timers: hover 145 ms, press 85 ms, release 145 ms,
-checked transitions 160 ms. Contextual-island appearance uses a 160 ms fade.
-Commands run immediately. Timers stop at completion; new input replaces the
+Buttons are animated in step with the compositor: hover 150 ms, press 90 ms,
+release 220 ms, checked transitions 180 ms; colours follow the depth
+([ADR-044](../decisions/ADR-044-icon-set-and-frame-paced-motion.md)).
+Contextual-island appearance uses a 160 ms fade, also when a tool changes its
+layout. Commands run immediately. The clock stops at completion; new input replaces the
 target. `SPI_GETCLIENTAREAANIMATION` and high contrast disable animation. Slider
 thumbs and timeline handles track input directly, with no easing delay. Actual
 perceived smoothness still requires interactive desktop review.
@@ -102,14 +106,14 @@ UI layout values are DIPs scaled once to physical pixels. Shared Segoe UI uses
 13 DIP control text and 15 DIP semibold headings and time; the trim window
 uses 12.5 DIP for its text and dialogs 14 DIP.
 Typical spacing is 4/8/16 DIP; panel/control radius tokens are 14/8 DIP. Icons use
-GDI+ vector paths on one 24-unit grid, normally displayed at 18 DIP. Rounded
+GDI+ vector paths on one 24-unit grid, normally displayed at 19 DIP. Rounded
 geometry is antialiased. Overlay vector drawing imports GDI clip regions, and
 label damage includes the one-pixel antialias fringe.
 
 | Surface | Composition |
 |---|---|
 | Modes | Screenshot / Scrollshot / Record native choices with a dot grip, one width for all three from the widest label in the active language; horizontal grip/blank dragging; 500 ms retirement fade, with disabled semantics and stable visuals |
-| Main editor island | Up to 832 DIP, 48 DIP high at normal widths; 34 DIP icons, grip and contrasting group separators in both palettes; no footer |
+| Main editor island | Up to about 929 DIP, 48 DIP high at normal widths; 40 DIP buttons with 19 DIP icons, tools grouped by kind, grip and contrasting group separators in both palettes; no footer |
 | Contextual island | Selected-object or tool-default properties only; icon text modes and a rounded themed pt preset list with pt suffixes, stroke/colors, compact effect/spotlight controls, or watermark input; brush sizes use a third mini island |
 | Recording configuration | Existing responsive 390 DIP layout, prominent Start, MP4/GIF and audio/quality/cursor controls, one-click theme button and Cancel |
 | Active / paused / finalizing | 310 x 60 DIP bar, grip, icon-only Pause/Resume and Stop; duration centered between the buttons, no vertical separators; existing recessed coral paused state and white unpressed icon remain; truthful finalization status; unused areas and labels drag the bar |
@@ -191,4 +195,4 @@ The interaction corrections are specified in [ADR-018](../decisions/ADR-018-edit
 Stable paint, unrestricted movement and custom chrome are specified in
 [ADR-019](../decisions/ADR-019-stable-native-paint-and-custom-window-chrome.md).
 All three text-mode icons share one T geometry; Fill has a close rounded backing.
-Both mosaic icons share an outlined checker-cell symbol.
+Both mosaic icons share a checker-cell symbol.

@@ -44,7 +44,7 @@ private:
 namespace {
 /// Fills the tokens derived from the base colours of `palette`.
 Palette WithDerivedTokens(Palette palette) noexcept {
-    palette.separator = palette.high_contrast ? palette.text : Mix(palette.panel, palette.text, 0.55f);
+    palette.separator = palette.high_contrast ? palette.text : Mix(palette.panel, palette.text, 0.24f);
     palette.scroll_thumb = Mix(palette.panel, palette.text, 0.55f);
     return palette;
 }
@@ -293,6 +293,16 @@ void FrameSolid(HDC dc, const RECT& rect, COLORREF color, int thickness) {
 
 void FillRounded(HDC dc, const RECT& rect, int radius, COLORREF fill) {
     FillRoundedBordered(dc, rect, radius, fill, fill, 1);
+}
+
+void FillRoundedOnKey(HDC dc, const RECT& rect, int radius, COLORREF fill) {
+    if (!dc || rect.right <= rect.left || rect.bottom <= rect.top) { return; }
+    // The region excludes its right and bottom edge.
+    const HRGN shape = ::CreateRoundRectRgn(rect.left, rect.top, rect.right + 1, rect.bottom + 1, 2 * radius, 2 * radius);
+    const HBRUSH brush = ::CreateSolidBrush(fill);
+    if (shape != nullptr && brush != nullptr) { ::FillRgn(dc, shape, brush); }
+    if (brush != nullptr) { ::DeleteObject(brush); }
+    if (shape != nullptr) { ::DeleteObject(shape); }
 }
 
 namespace {

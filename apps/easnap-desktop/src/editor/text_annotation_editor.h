@@ -18,7 +18,7 @@
 #include <optional>
 
 #include "editor/annotation_document.h"
-#include "ui/native_controls.h"
+#include "ui/pointer.h"
 
 namespace easnap::editor {
 

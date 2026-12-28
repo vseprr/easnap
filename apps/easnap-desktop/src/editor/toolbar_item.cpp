@@ -10,6 +10,7 @@
 #include "editor/annotation_tools.h"
 #include "strings/strings.h"
 #include "ui/control_ids.h"
+#include "ui/popup_menu.h"
 
 namespace easnap::editor {
 namespace {
@@ -22,7 +23,7 @@ constexpr std::array<EditorButtonLook, 19> kEditorButtonLooks{{
     {kTextOutlinedButton, ui::Icon::TextOutline, IDS_EDITOR_OPTION_OUTLINED_TEXT},
     {kBlurButton, ui::Icon::Droplet, IDS_EDITOR_OPTION_BLUR},
     {kPixelateButton, ui::Icon::Mosaic, IDS_EDITOR_OPTION_PIXELATE},
-    {kBrushMethodButton, ui::Icon::Hand, IDS_EDITOR_OPTION_BRUSH, ui::ButtonRole::Standard, true},
+    {kBrushMethodButton, ui::Icon::Brush, IDS_EDITOR_OPTION_BRUSH, ui::ButtonRole::Standard, true},
     {kRegionMethodButton, ui::Icon::Region, IDS_EDITOR_OPTION_REGION},
     {kSpotlightRectangleButton, ui::Icon::Rectangle, IDS_EDITOR_OPTION_SPOTLIGHT_RECTANGLE},
     {kSpotlightEllipseButton, ui::Icon::Ellipse, IDS_EDITOR_OPTION_SPOTLIGHT_ELLIPSE},
@@ -34,7 +35,7 @@ constexpr std::array<EditorButtonLook, 19> kEditorButtonLooks{{
     {CommandButton(kCommandSave), ui::Icon::Save, IDS_EDITOR_SAVE_BUTTON},
     {CommandButton(kCommandCancel), ui::Icon::Discard, IDS_EDITOR_DISCARD_BUTTON},
     {CommandButton(kCommandTheme), ui::Icon::Appearance, IDS_EDITOR_THEME_BUTTON},
-    {CommandButton(kCommandScrollshot), ui::Icon::Scissors, IDS_SCROLLSHOT_TOOL},
+    {CommandButton(kCommandScrollshot), ui::Icon::Scrollshot, IDS_SCROLLSHOT_TOOL},
     {CommandButton(kCommandPin), ui::Icon::Pin, IDS_EDITOR_PIN_BUTTON},
 }};
 

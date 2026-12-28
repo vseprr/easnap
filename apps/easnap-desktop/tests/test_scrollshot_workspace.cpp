@@ -14,10 +14,11 @@
 #include "platform/graphics_device.h"
 #include "platform/screen_geometry.h"
 #include "strings/strings.h"
+#include "ui/capture_exclusion.h"
 #include "ui/capture_workspace.h"
-#include "ui/native_controls.h"
 #include "ui/overlay.h"
 #include "ui/scrollshot_controls.h"
+#include "ui/ui_theme.h"
 
 #include <algorithm>
 #include <array>

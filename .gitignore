@@ -71,6 +71,16 @@ __pycache__/
 # Exact exceptions must agree with scripts/repository-media-allowlist.txt.
 !/apps/easnap-desktop/resources/easnap-logo.png
 !/apps/easnap-desktop/resources/easnap-mark.png
+!/docs/images/annotate-blur.png
+!/docs/images/annotate-spotlight.png
+!/docs/images/annotate-text-size.png
+!/docs/images/annotate-text.png
+!/docs/images/capture.png
+!/docs/images/capture-region.png
+!/docs/images/dark-theme.png
 !/docs/images/editor.png
+!/docs/images/pin.png
 !/docs/images/recording.png
+!/docs/images/recording-active.png
+!/docs/images/scrollshot.png
 !/docs/images/trim.png

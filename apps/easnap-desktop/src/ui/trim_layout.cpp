@@ -53,6 +53,8 @@ TrimWindowLayout CalculateTrimWindowLayout(int client_width, int client_height,
     int y = bottom - gap;
     const int progress_height = show_progress ? dip(28) : 0;
     y -= progress_height;
+    // Text starts and ends where the faces of the buttons do.
+    const int text_x = margin + dip(6), text_width = std::max(0, width - 2 * dip(6));
     layout.progress = {margin, y, width, progress_height};
     if (progress_height) { y -= gap; }
     // Status may scroll when it cannot fit. Budget against every actual row,
@@ -61,16 +63,16 @@ TrimWindowLayout CalculateTrimWindowLayout(int client_width, int client_height,
                                    gap + time_height + range_height + gap + height + gap;
     const int message_height = std::clamp(status_height, 0, std::max(0, y - fixed_above_status));
     y -= message_height;
-    layout.status = {margin, y, width, message_height};
+    layout.status = {text_x, y, text_width, message_height};
     if (message_height) { y -= gap; }
     y -= height;
     layout.play_pause = {margin, y, cell, height};
     layout.set_in = {margin + cell + gap, y, cell, height};
     layout.set_out = {margin + 2 * (cell + gap), y, cell, height};
     y -= gap + range_height;
-    layout.range_label = {margin, y, width, range_height};
+    layout.range_label = {text_x, y, text_width, range_height};
     y -= time_height;
-    layout.time_label = {margin, y, width, time_height};
+    layout.time_label = {text_x, y, text_width, time_height};
     layout.help = {margin, y, width, 0};
     y -= gap + timeline_height;
     layout.timeline = {margin, y, width, timeline_height};

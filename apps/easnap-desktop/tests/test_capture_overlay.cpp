@@ -4,7 +4,7 @@
 #include "platform/bgra_image.h"
 #include "platform/screen_geometry.h"
 #include "strings/strings.h"
-#include "ui/native_controls.h"
+#include "ui/capture_exclusion.h"
 #include "ui/overlay.h"
 #include "ui/ui_theme.h"
 
@@ -172,6 +172,45 @@ void TestSelectionDamage() {
             if (font) { ::DeleteObject(font); }
         }
     }
+}
+
+// Everything left in the key colour is transparent. A smoothed edge would mix
+// with it and stay on the screen as a pink line around the size readout.
+void TestChromeNeverBlendsWithTheKeyColour() {
+    const RECT client{0, 0, 640, 360};
+    for (const auto theme : {app::AppearanceTheme::Light, app::AppearanceTheme::Dark}) {
+        ui::theme::ApplyPreference(theme);
+        for (const float scale : {1.0f, 1.25f, 1.5f, 2.0f}) {
+            for (const bool selected : {true, false}) {
+                ui::RegionSelector selector;
+                selector.Reset(client);
+                selector.set_enabled(true);
+                selector.OnMouseMove({320, 180}, false);
+                if (selected) { selector.SetSelection({80, 90, 520, 300}); }
+                platform::BgraImage image;
+                image.Reset(640, 360);
+                {
+                    platform::GdiImageSurface surface(image);
+                    CHECK(surface.valid());
+                    ui::theme::FillSolid(surface.dc(), client, ui::theme::kChromeColorKey);
+                    selector.RenderGdi(surface.dc(), client, scale, nullptr, true, ui::theme::Current().accent);
+                    ui::theme::FillRoundedOnKey(surface.dc(), {600, 40, 600 + ui::theme::Scaled(5, scale), 200},
+                                                ui::theme::Scaled(2.5f, scale), ui::theme::Current().scroll_thumb);
+                    ::GdiFlush();
+                }
+                int drawn = 0, blended = 0;
+                for (const uint32_t pixel : image.pixels) {
+                    const int red = (pixel >> 16) & 0xff, green = (pixel >> 8) & 0xff, blue = pixel & 0xff;
+                    if (red == 255 && green == 0 && blue == 255) { continue; }
+                    ++drawn;
+                    if ((std::min)(red, blue) - green > 24) { ++blended; }
+                }
+                CHECK(drawn > 0);
+                CHECK(blended == 0);
+            }
+        }
+    }
+    ui::theme::ApplyPreference(app::AppearanceTheme::Light);
 }
 
 struct NativeWindows {
@@ -658,6 +697,7 @@ int main(int argc, char** argv) {
         TestColorReadout();
         TestPixelMapping();
         TestPlacement();
+        TestChromeNeverBlendsWithTheKeyColour();
     }
     std::printf("Capture overlay: %d passed, %d failed\n", passed, failed);
     return failed == 0 ? 0 : 1;

@@ -37,7 +37,7 @@
 #include "platform/bgra_image.h"
 #include "platform/image_export.h"
 #include "platform/platform_utils.h"
-#include "ui/native_controls.h"
+#include "ui/image_destination.h"
 
 namespace easnap::editor {
 

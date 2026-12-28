@@ -1,6 +1,6 @@
 # Easnap delivery roadmap
 
-**Updated:** 2026-11-18
+**Updated:** 2026-12-29
 
 Read this with [project status](docs/project-status.md). This file records the
 phase boundaries; what is implemented and validated belongs in project status,
@@ -12,7 +12,10 @@ and what each release contained in its release notes, listed in the
 v1.3.2 (2026-11-18) is the latest stable release: the structure refactor
 ([ADR-043](docs/decisions/ADR-043-structure-for-cheap-changes.md), pull
 request #27) as a maintenance release with no visible change. Every release
-and its notes are listed in the [documentation index](docs/README.md).
+and its notes are listed in the [documentation index](docs/README.md). v1.4.0,
+the visual polish
+([ADR-044](docs/decisions/ADR-044-icon-set-and-frame-paced-motion.md)), is
+being prepared on `ui/visual-polish`.
 
 | Phase | State |
 |---|---|
@@ -30,6 +33,7 @@ and its notes are listed in the [documentation index](docs/README.md).
 | v1.3.1 | Published 2026-11-17: no flash when a screenshot is fixed, the watermark field, no pointer flicker while typing; [notes](docs/releases/v1.3.1.md) |
 | v1.3.2 | Published 2026-11-18: the structure refactor as a maintenance release, no visible change; [notes](docs/releases/v1.3.2.md) |
 | Structure refactor | Merged (PR #27): layer order checked, one message table and one identifier header, platform and editor split into units, one table row per button, theme-owned shared values, window class helper, shorter audio and media thread functions ([ADR-043](docs/decisions/ADR-043-structure-for-cheap-changes.md), [project status](docs/project-status.md#structure-refactor-branch-refactorstructure)) |
+| v1.4 | Prepared on `ui/visual-polish` (2026-12-29): the visual polish, icon set, alignment and motion ([ADR-044](docs/decisions/ADR-044-icon-set-and-frame-paced-motion.md)); [notes](docs/releases/v1.4.0.md) |
 | OCR | Planned after v1; not implemented and no date committed |
 
 ## Next bounded slices

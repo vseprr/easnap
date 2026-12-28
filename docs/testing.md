@@ -317,6 +317,24 @@ reference window also clipped in captured fast top-left motion; that is
 diagnostic evidence, not a rendering workaround or a demonstrated OS or driver
 cause ([ADR-024](decisions/ADR-024-native-trim-frame.md#known-limitation-transient-artifacts-while-resizing)).
 
+**The window gallery.** `ui_gallery` is a developer tool, not a test: it draws
+the icons, the recording, Scrollshot and mode islands, the editor's islands,
+the trim window, Settings and a confirmation dialog into PNG contact sheets
+named `<part>-<theme>.png`, so that a design change can be reviewed at a
+glance. It compares nothing and CTest does not run it. It opens windows, so run
+it in the test lab only, never on the host, preferably on a private desktop:
+
+```
+easnap_isolated_desktop.exe ui_gallery.exe <outdir>
+    [--theme light|dark|both] [--language tr|en]
+    [--part icons|islands|editor|trim|dialogs|all]
+```
+
+The defaults are both themes, Turkish and all parts. It exits 0 when every
+picture was written, 1 when a part failed (each failure is printed) and 2 on a
+wrong command line; `--help` prints the usage without creating a window. The
+trim window is shown on a missing file, so it has no video.
+
 ## Lab
 
 The lab is the Hyper-V virtual machine `easnap-lab` on the development PC:

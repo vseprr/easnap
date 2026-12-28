@@ -18,6 +18,30 @@ target_include_directories(easnap_strings INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/resources")
 
+# The shared controls and window helpers of ui/. One list, so the application
+# and every test that creates production windows compile the same files; the
+# paths are absolute because tests/CMakeLists.txt reads it too.
+set(EASNAP_CONTROL_SOURCES
+    src/ui/animation.h
+    src/ui/animation.cpp
+    src/ui/buttons.h
+    src/ui/buttons.cpp
+    src/ui/capture_exclusion.h
+    src/ui/capture_exclusion.cpp
+    src/ui/form_controls.h
+    src/ui/form_controls.cpp
+    src/ui/image_destination.h
+    src/ui/image_destination.cpp
+    src/ui/native_window.h
+    src/ui/native_window.cpp
+    src/ui/pointer.h
+    src/ui/pointer.cpp
+    src/ui/popup_menu.h
+    src/ui/popup_menu.cpp
+    src/ui/tooltip.h
+    src/ui/tooltip.cpp)
+list(TRANSFORM EASNAP_CONTROL_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+
 set(EASNAP_SOURCES
     src/main.cpp
     src/app/session_transitions.h
@@ -53,8 +77,7 @@ set(EASNAP_SOURCES
     src/ui/control_ids.h
     src/ui/ui_theme.h
     src/ui/ui_theme.cpp
-    src/ui/native_controls.cpp
-    src/ui/native_controls.h
+    ${EASNAP_CONTROL_SOURCES}
     src/ui/image_export_outcome.h
     src/ui/image_export_outcome.cpp
     src/ui/icons.h

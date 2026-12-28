@@ -25,7 +25,8 @@
 #include "platform/screen_geometry.h"
 #include "strings/strings.h"
 #include "ui/recording_controls.h"
-#include "ui/native_controls.h"
+#include "ui/popup_menu.h"
+#include "ui/tooltip.h"
 #include "ui/message_dialog.h"
 #include "ui/scrollshot_controls.h"
 #include "ui/settings_dialog.h"
@@ -779,6 +780,7 @@ int Run() {
                 CheckExcluded(tooltip);
                 RECT rect{};
                 ::GetWindowRect(tooltip, &rect);
+                ::InflateRect(&rect, 12, 12);  // A shadow falls outside the window.
                 for (const bool through_provider : {true, false}) {
                     platform::BgraImage image;
                     capture::DesktopSnapshot fixed;

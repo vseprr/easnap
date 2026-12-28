@@ -5,14 +5,21 @@
 #include <array>
 #include <utility>
 
+#include "platform/paint_buffer.h"
 #include "platform/platform_utils.h"
 #include "platform/screen_geometry.h"
 #include "platform/window_class.h"
 #include "strings/strings.h"
+#include "ui/buttons.h"
+#include "ui/capture_exclusion.h"
 #include "ui/control_ids.h"
+#include "ui/form_controls.h"
+#include "ui/icons.h"
 #include "ui/island_layout.h"
+#include "ui/native_window.h"
+#include "ui/popup_menu.h"
+#include "ui/tooltip.h"
 #include "ui/ui_theme.h"
-#include "ui/native_controls.h"
 #include <windowsx.h>
 #include <commctrl.h>
 
@@ -320,7 +327,7 @@ public:
         const int desired_width = ScaleDip((active ? kActivePanelWidthDip : kPanelWidthDip) + stop_extra, scale);
         const int client_width = std::min(desired_width, static_cast<int>(available.right - available.left));
         const bool narrow = client_width < ScaleDip(340, scale);
-        const int client_height_dip = configuring ? (narrow ? 344 : 296) + (error_.empty() ? 0 : 60) : 60;
+        const int client_height_dip = configuring ? (narrow ? 308 : 268) + (error_.empty() ? 0 : 60) : 60;
         const int client_height = ScaleDip(client_height_dip, scale);
         RECT outer{0, 0, client_width, client_height};
         AdjustPanelRect(outer, monitor.dpi);
@@ -340,6 +347,23 @@ public:
             x = placed.left;
             y = placed.top;
             user_positioned_ = false;
+        } else if (have_current_rect && (platform::RectWidth(current_rect) != outer_width ||
+                                         platform::RectHeight(current_rect) != outer_height)) {
+            // The control bar of a recording is smaller than the options it
+            // replaces: it is placed for its own size, or stays centred where
+            // the user put the panel.
+            const bool beside_frame = platform::MonitorForRect(owner_.region_).handle == monitor.handle;
+            if (!user_positioned_ && beside_frame) {
+                const RECT placed = PlaceIslandForFrame(owner_.region_, monitor.bounds, available,
+                                                        SIZE{outer_width, outer_height}, margin, RECT{})
+                                        .rect;
+                x = placed.left;
+                y = placed.top;
+            } else {
+                x += (static_cast<LONG>(platform::RectWidth(current_rect)) - outer_width) / 2;
+            }
+            x = ClampCoordinate(x, monitor.work_area.left, monitor.work_area.right - outer_width);
+            y = ClampCoordinate(y, monitor.work_area.top, monitor.work_area.bottom - outer_height);
         } else if (clamp_to_work_area) {
             x = ClampCoordinate(x, monitor.work_area.left,
                                 monitor.work_area.right - outer_width);
@@ -737,30 +761,47 @@ private:
         };
         if (owner_.state_ == app::SessionState::RecordingConfiguring) {
             const int content = width - 32;
-            move(title_, 20, 16, content - 48, 24);
-            move(appearance_, width - 52, 8, 36, 36);
+            // Text starts where the button faces do, 6 DIPs inside the buttons.
+            constexpr int kText = 22;
+            const int second = narrow ? 16 : 16 + content / 2, second_row = narrow ? 204 : 164;
+            const int last_row = second_row + 48;
+            move(title_, kText, 16, content - 60, 24);
+            move(appearance_, width - 56, 8, 40, 40);
             move(start_, 16, 48, content, 48);
-            move(format_mp4_, 16, 104, content / 2 - 2, 36);
-            move(format_gif_, 18 + content / 2, 104, content / 2 - 2, 36);
-            move(audio_label_, 20, 152, content, 20);
-            move(gif_quality_label_, 20, 152, content, 20);
-            const int half = narrow ? content : content / 2 - 2;
-            move(audio_system_, 16, 176, half, 40);
-            move(gif_high_quality_, 16, 176, half, 40);
-            move(audio_microphone_, narrow ? 16 : 18 + content / 2, narrow ? 224 : 176, half, 40);
-            move(gif_low_size_, narrow ? 16 : 18 + content / 2, narrow ? 224 : 176, half, 40);
-            move(include_cursor_, 16, narrow ? 288 : 240, content - 88, 40);
-            move(cancel_, width - 96, narrow ? 288 : 240, 80, 40);
-            if (!error_.empty()) { move(status_, 20, narrow ? 336 : 288, content - 8, 56); }
+            move(format_mp4_, 16, 96, content / 2, 40);
+            move(format_gif_, 16 + content / 2, 96, content / 2, 40);
+            move(audio_label_, kText, 144, content - 12, 20);
+            move(gif_quality_label_, kText, 144, content - 12, 20);
+            const int half = narrow ? content : content / 2;
+            move(audio_system_, 16, 164, half, 40);
+            move(gif_high_quality_, 16, 164, half, 40);
+            move(audio_microphone_, second, second_row, half, 40);
+            move(gif_low_size_, second, second_row, half, 40);
+            move(include_cursor_, 16, last_row, content - 92, 40);
+            move(cancel_, 16 + content - 92, last_row, 92, 40);
+            if (!error_.empty()) { move(status_, kText, last_row + 44, content - 12, 56); }
         } else if (owner_.state_ == app::SessionState::RecordingFinalizing) {
             move(status_, 36, 8, width - 52, 44);
+            // Centred, whether it takes one line or two.
+            RECT box{};
+            ::GetWindowRect(status_, &box);
+            wchar_t text[256]{};
+            ::GetWindowTextW(status_, text, ARRAYSIZE(text));
+            RECT lines{0, 0, box.right - box.left, 0};
+            if (HDC dc = ::CreateCompatibleDC(nullptr)) {
+                const HGDIOBJ previous = ::SelectObject(dc, reinterpret_cast<HFONT>(::SendMessageW(status_, WM_GETFONT, 0, 0)));
+                ::DrawTextW(dc, text, -1, &lines, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+                ::SelectObject(dc, previous);
+                ::DeleteDC(dc);
+            }
+            const int shown = std::min(static_cast<int>(lines.bottom), client_height);
+            ::MoveWindow(status_, ScaleDip(36, scale), (client_height - shown) / 2, box.right - box.left, shown, TRUE);
         } else {
             const int stop = StopButtonWidthDip(scale);
             move(pause_resume_, 28, 10, 40, 40);
             move(elapsed_, 72, 10, width - 84 - stop, 40);
             move(stop_, width - 8 - stop, 10, stop, 40);
         }
-        static_cast<void>(client_height);
     }
 
     void LayoutBoundaries(float scale) {
@@ -790,9 +831,10 @@ private:
                                ? region.right
                                : region.right - thickness;
         const UINT flags = SWP_NOACTIVATE | (owner_.visible_ ? SWP_SHOWWINDOW : 0);
-        ::SetWindowPos(boundaries_[0], HWND_TOPMOST, region.left, top, width,
+        // The horizontal strips reach over the vertical ones, closing the corners.
+        ::SetWindowPos(boundaries_[0], HWND_TOPMOST, left, top, right + thickness - left,
                        thickness, flags);
-        ::SetWindowPos(boundaries_[1], HWND_TOPMOST, region.left, bottom, width,
+        ::SetWindowPos(boundaries_[1], HWND_TOPMOST, left, bottom, right + thickness - left,
                        thickness, flags);
         ::SetWindowPos(boundaries_[2], HWND_TOPMOST, left, region.top, thickness,
                        height, flags);

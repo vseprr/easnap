@@ -15,18 +15,32 @@ and copy the result. Or record a short clip, trim it, and save it as MP4 or GIF.
 Capture, editing and export run locally, with no account, telemetry or network
 connection.
 
-> **v1.3.2** is a maintenance release with nothing new to see: the code was
-> reorganized so that later changes are smaller and safer. v1.3.1 fixed a
-> flash around the frame, the pointer while typing and the watermark field;
-> v1.3.0 opened your own video files in the trim view. See the
-> [release notes](docs/releases/v1.3.2.md).
+> **v1.4.0** gives Easnap a new look: a redrawn icon set, tools sorted by
+> kind, clearer selections, smoother buttons and text that is easier to read,
+> in the Light and the Dark appearance. See the
+> [release notes](docs/releases/v1.4.0.md).
 
-![Easnap screenshot editor with its floating annotation toolbar](docs/images/editor.png)
+![Easnap screenshot editor: a report marked up with a rectangle, a text label, an arrow, a tag and a pixelated column, above the floating toolbar](docs/images/editor.png)
+
+*Mark up a screenshot in place: the tools float below the frame, with the options of the current tool under them.*
 
 ## Capture and annotate
 
 Select a monitor or draw a custom region. Adjust the frame before taking the
 screenshot, then work at the image's original resolution.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/capture.png" alt="Selecting a screen: the Screenshot, Scrollshot and Record options at the top and the magnifier beside the pointer">
+      <br><em>Pick Screenshot, Scrollshot or Record; the magnifier shows single pixels and their color.</em>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/capture-region.png" alt="Dragging a region: the selected part stays bright, the rest of the screen is dimmed and the magnifier follows the pointer">
+      <br><em>Drag a region: what you select stays bright, the rest is dimmed.</em>
+    </td>
+  </tr>
+</table>
 
 - Draw with pen, lines, arrows, rectangles and ellipses.
 - Add text and tags, mark an area with Spotlight, or apply a repeated watermark.
@@ -35,6 +49,33 @@ screenshot, then work at the image's original resolution.
 - Pin the finished image to the screen: it stays on top of other windows,
   where you can drag it, zoom it with the wheel, copy it or save it.
 - Read a pixel's RGB or HEX value with the selection magnifier.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/annotate-blur.png" alt="A list of orders with the email column pixelated and the phone column blurred, and the Blur and Pixelate options below">
+      <br><em>Pixelate or blur what others should not see, by brush or region.</em>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/annotate-spotlight.png" alt="The same list dimmed except for one row and one note, with the Spotlight shape and opacity options below">
+      <br><em>Spotlight dims everything except what matters.</em>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/annotate-text.png" alt="A landscape with an outlined title, a plain line of text and a filled label, and the Text options below">
+      <br><em>Write in three styles: outlined, plain, or on a filled label.</em>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/annotate-text-size.png" alt="Notes with arrows beside an invitation; the list of text sizes is open above the Text options">
+      <br><em>Type straight onto the image and pick the size and color.</em>
+    </td>
+  </tr>
+</table>
+
+![A height profile and a map pinned as images on top of a text document](docs/images/pin.png)
+
+*Pinned images stay on top while you work in another window.*
 
 ## Scrollshot
 
@@ -51,6 +92,10 @@ through the frame into one tall image.
 - Scrolling is manual and vertical. Easnap does not scroll the application for
   you.
 
+![A Scrollshot in progress: the frame around a long page, the live preview of the joined image beside it and the Scrollshot island below](docs/images/scrollshot.png)
+
+*Scroll inside the frame; the preview on the right shows the image growing.*
+
 ## Record, trim and export
 
 Choose MP4 or GIF before recording. Include the cursor when useful, pause while
@@ -65,11 +110,20 @@ out of the recording.
 | Trim | Preview playback, seek, and set In/Out points before export |
 | Finish | Save to a chosen location or copy the recording file to the clipboard |
 
-![Easnap recording configuration with format, audio and cursor options](docs/images/recording.png)
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/recording.png" alt="Recording configuration below the frame, with format, audio and cursor options">
+      <br><em>Recording options stay available before you press Start.</em>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/recording-active.png" alt="A recording in progress: the frame around the recorded area and the control bar with Pause, elapsed time and Stop">
+      <br><em>While recording, the control bar shows the time, Pause and Stop.</em>
+    </td>
+  </tr>
+</table>
 
-*Recording options stay available before you press Start.*
-
-![Easnap recording preview with a timeline and trim controls](docs/images/trim.png)
+![Easnap trim window playing a recording, with the In and Out points set on the timeline](docs/images/trim.png)
 
 *Preview the recording and adjust its start and end before saving.*
 
@@ -96,7 +150,7 @@ the same menu.
 
 The binaries are unsigned, so Windows may display a publisher or reputation
 warning. Each package has a `.sha256` file in the same release. In the command
-below, replace `<version>` with the release you downloaded, for example `1.3.2`:
+below, replace `<version>` with the release you downloaded, for example `1.4.0`:
 
 ```powershell
 Get-FileHash .\Easnap-v<version>-windows-x64-setup.exe -Algorithm SHA256
@@ -142,6 +196,10 @@ the [full input reference](docs/user-flows.md#keyboard-reference) for details.
 Light and Dark appearance are available from the tray and capture controls,
 and the appearance can also follow Windows. If something does not work, see
 [troubleshooting](docs/troubleshooting.md).
+
+![The screenshot editor in the dark appearance, with a map marked up by pen, ellipse, text and tag](docs/images/dark-theme.png)
+
+*The same editor in the Dark appearance.*
 
 ## Known limitations
 

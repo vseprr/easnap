@@ -1,10 +1,9 @@
-#include "ui/native_controls.h"
-#include <commctrl.h>
 // Easnap - dimmed capture overlay implementation.
 #include "ui/overlay.h"
 
 #include "ui/island_layout.h"
 
+#include <commctrl.h>
 #include <windowsx.h>
 #include <dwmapi.h>
 
@@ -19,7 +18,12 @@
 #include "platform/screen_geometry.h"
 #include "platform/window_class.h"
 #include "strings/strings.h"
+#include "ui/buttons.h"
+#include "ui/capture_exclusion.h"
 #include "ui/control_ids.h"
+#include "ui/icons.h"
+#include "ui/native_window.h"
+#include "ui/popup_menu.h"
 #include "ui/ui_theme.h"
 
 namespace easnap::ui {
@@ -35,7 +39,7 @@ constexpr UINT kNoticeTimeoutMs = 2600;
 /// insets add up to 52 (face 6, icon inset 10, icon 18, gap 6, label inset 6,
 /// and 6 more on the right); the island has always used 60. Not derived from
 /// the button metrics, so the mode buttons keep their width.
-constexpr float kModeButtonAllowance = 60.0f;
+constexpr float kModeButtonAllowance = 64.0f;
 /// Shortest the document scroll thumb gets, in DIP.
 constexpr float kScrollThumbMinimum = 24.0f;
 
@@ -57,8 +61,8 @@ struct ModeButtonRow {
 };
 /// The mode buttons, left to right: creation, control identifier and tab order.
 constexpr std::array<ModeButtonRow, 3> kModeButtons{{
-    {CaptureMode::Screenshot, Icon::Rectangle, IDS_MODE_SCREENSHOT},
-    {CaptureMode::Scrollshot, Icon::Scissors, IDS_MODE_SCROLLSHOT, IDS_MODE_SCROLLSHOT_UNSUPPORTED},
+    {CaptureMode::Screenshot, Icon::Screenshot, IDS_MODE_SCREENSHOT},
+    {CaptureMode::Scrollshot, Icon::Scrollshot, IDS_MODE_SCROLLSHOT, IDS_MODE_SCROLLSHOT_UNSUPPORTED},
     {CaptureMode::Record, Icon::Record, IDS_MODE_RECORD},
 }};
 static_assert(kModeIslandButtons.count == static_cast<int>(kModeButtons.size()));
@@ -1446,7 +1450,7 @@ private:
         const float scale = monitor_.scale();
         if (!controller_.document_label().empty()) {
             const RECT box = DocumentLabelRect();
-            theme::FillRounded(dc, box, theme::Scaled(4.0f, scale), theme::Current().panel);
+            theme::FillRoundedOnKey(dc, box, theme::Scaled(4.0f, scale), theme::Current().panel);
             theme::DrawLabel(dc, box, controller_.document_label().c_str(), theme::Current().text, label_font_,
                              DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
         }
@@ -1459,8 +1463,8 @@ private:
         const LONG thumb = std::clamp<LONG>(static_cast<LONG>(visible * static_cast<float>(length)), shortest, length);
         const LONG top = track.top + static_cast<LONG>(std::min(controller_.document_top_fraction() / (1.0f - visible), 1.0f) *
                                                        static_cast<float>(length - thumb));
-        theme::FillRounded(dc, RECT{track.left, top, track.right, top + thumb}, theme::Scaled(2.5f, scale),
-                           theme::Current().scroll_thumb);
+        theme::FillRoundedOnKey(dc, RECT{track.left, top, track.right, top + thumb}, theme::Scaled(2.5f, scale),
+                                theme::Current().scroll_thumb);
     }
 
 public:
@@ -1500,7 +1504,7 @@ private:
         const LONG left = (panel.left + panel.right) / 2 - width / 2;
         const LONG top = panel.bottom + padding;
         const RECT box{left, top, left + width, top + height};
-        theme::FillRounded(dc, box, theme::Scaled(6.0f, scale), theme::Current().panel);
+        theme::FillRoundedOnKey(dc, box, theme::Scaled(6.0f, scale), theme::Current().panel);
         theme::DrawLabel(dc, box, notice.c_str(), theme::Current().text, label_font_,
                          DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
     }

@@ -14,7 +14,7 @@
 #include "platform/platform_utils.h"
 #include "platform/screen_geometry.h"
 #include "strings/strings.h"
-#include "ui/native_controls.h"
+#include "ui/control_ids.h"
 #include "ui/message_dialog.h"
 #include "ui/settings_dialog.h"
 
