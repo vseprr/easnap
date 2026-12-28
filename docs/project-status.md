@@ -12,17 +12,17 @@ This file keeps no per-release sections.
 
 ## Baseline
 
-- Latest stable release: [v1.3.2](releases/v1.3.2.md), published on
-  2026-11-18 from `main` at `1d2f27c`, the merge of pull request #28: the
-  structure refactor below as a maintenance release with no visible change.
-  Earlier releases are listed in the [documentation index](README.md).
+- Latest stable release: [v1.4.0](releases/v1.4.0.md), published on
+  2026-12-29 from `main` at `808b477`, the merge of pull request #31: the
+  visual polish below. Earlier releases are listed in the
+  [documentation index](README.md).
 - The Release workflow passed at the first attempt and the packages were
   verified before publication
-  ([records](releases/validation-history.md#validation-of-v132)).
+  ([records](releases/validation-history.md#validation-of-v140)).
 
 ## Visual polish (branch `ui/visual-polish`)
 
-Prepared as v1.4.0 ([notes](releases/v1.4.0.md)), not published. The owner
+Published as v1.4.0 ([notes](releases/v1.4.0.md)). The owner
 accepted the look on 2026-12-29. The decisions are in
 [ADR-044](decisions/ADR-044-icon-set-and-frame-paced-motion.md).
 
@@ -129,7 +129,7 @@ given change is in the [change map](ui/change-map.md).
 - **The published packages:** from beta.2 on, each release's draft packages
   were checked against their SHA-256 files and attestations before
   publication (for beta.1 nobody downloaded them); the packaged installer was
-  not installed before v1.3.0, v1.3.1 or v1.3.2 were published.
+  not installed before v1.3.0, v1.3.1, v1.3.2 or v1.4.0 were published.
 - **Package managers:** the generated winget manifests pass `winget validate`
   locally (2026-11-07); Scoop was not tried; nothing was submitted.
 - A real crash (the handler is exercised by a test process that links the same
