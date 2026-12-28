@@ -62,8 +62,19 @@ depth on a 15 ms timer while their colours switched at once.
 - When a tool changes the layout of the property island, the island is
   unseen while its controls move, waits two composed frames, then fades in.
   Unseen is an alpha of 1, not 0: Windows hands the pointer over a fully
-  transparent window to the one below (`annotation_editing_native`). Before, one composed frame showed the old outline, an empty size field
-  and leftover swatches.
+  transparent window to the one below (`annotation_editing_native`). Before,
+  one composed frame showed the old outline, an empty size field and leftover
+  swatches.
+
+### Edges and placement
+
+- Shapes drawn on a surface filled with `kChromeColorKey` (size readout,
+  notice, scroll thumb, crosshair) use `FillRoundedOnKey` or whole pixels. A
+  smoothed edge mixes with the key colour and stayed visible as a pink line.
+- When Start replaces the recording options with the smaller control bar, the
+  bar is placed for its own size, centred on the frame, unless the user moved
+  the panel. The four strips of the recording frame close its corners.
+- A combo box without the focus shows its value without a text selection.
 
 ## Validation
 

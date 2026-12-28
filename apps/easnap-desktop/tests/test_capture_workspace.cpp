@@ -1229,6 +1229,27 @@ void RecordingRoundTrip() {
     CHECK(visible_boundaries() == 0); // Workspace owns configuration selection chrome.
     controls.RetireWorkspace();
     CHECK(visible_boundaries() == 4); // Live recording restores its existing boundary.
+    // The four strips close the corners of the frame they draw.
+    RECT strips{LONG_MAX, LONG_MAX, LONG_MIN, LONG_MIN};
+    std::vector<RECT> strip_rects;
+    ::EnumThreadWindows(::GetCurrentThreadId(), [](HWND window, LPARAM context) -> BOOL {
+        wchar_t name[64]{}; ::GetClassNameW(window, name, 64);
+        if (std::wstring_view(name) == L"EasnapRecordingBoundary") {
+            RECT rect{}; ::GetWindowRect(window, &rect);
+            reinterpret_cast<std::vector<RECT>*>(context)->push_back(rect);
+        }
+        return TRUE; }, reinterpret_cast<LPARAM>(&strip_rects));
+    for (const RECT& rect : strip_rects) { ::UnionRect(&strips, &strips, &rect); }
+    for (const POINT corner : {POINT{strips.left, strips.top}, POINT{strips.right - 1, strips.top},
+                               POINT{strips.left, strips.bottom - 1}, POINT{strips.right - 1, strips.bottom - 1}}) {
+        CHECK(std::any_of(strip_rects.begin(), strip_rects.end(), [&](const RECT& rect) { return ::PtInRect(&rect, corner) != FALSE; }));
+    }
+    // The smaller control bar takes its own place under the frame, centred.
+    controls.SetSessionState(app::SessionState::RecordingActive);
+    ::GetWindowRect(panel, &panel_after);
+    CHECK(panel_after.right - panel_after.left < panel_before.right - panel_before.left);
+    CHECK(std::abs((panel_after.left + panel_after.right) - (region.left + region.right)) <= 2);
+    controls.SetSessionState(app::SessionState::RecordingConfiguring);
     ::SendMessageW(::GetDlgItem(panel, IDOK), BM_CLICK, 0, 0);
     CHECK(starts == 1); // Only the real Start command invokes the recording callback.
     controls.Destroy();

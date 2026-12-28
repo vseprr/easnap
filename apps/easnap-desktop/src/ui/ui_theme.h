@@ -167,6 +167,9 @@ void FillSolid(HDC dc, const RECT& rect, COLORREF color);
 void FrameSolid(HDC dc, const RECT& rect, COLORREF color, int thickness);
 void FrameRounded(HDC dc, const RECT& rect, int radius, COLORREF color, int thickness);
 void FillRounded(HDC dc, const RECT& rect, int radius, COLORREF fill);
+/// The same without smoothing, for a surface filled with kChromeColorKey: a
+/// smoothed edge blends with the key colour and stays visible as a pink line.
+void FillRoundedOnKey(HDC dc, const RECT& rect, int radius, COLORREF fill);
 void FillRoundedBordered(HDC dc, const RECT& rect, int radius, COLORREF fill, COLORREF border, int thickness);
 void DrawSolidLine(HDC dc, POINT from, POINT to, COLORREF color, int thickness);
 void DrawPanel(HDC dc, const RECT& rect, float scale);

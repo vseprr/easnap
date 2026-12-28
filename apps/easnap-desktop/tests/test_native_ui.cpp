@@ -555,7 +555,15 @@ void RecordingAndEditor() {
         CHECK(box.right == ui::theme::Scaled(40, scale) && box.bottom == ui::theme::Scaled(40, scale));
         RECT client{};
         ::GetClientRect(panel, &client);
-        CHECK(client.right == ui::theme::Scaled(310, scale));
+        // 310 DIP, and as much more as the Stop caption needs beyond 80 DIP:
+        // the island grows with the caption, which is never cut.
+        const HWND stop_button = ::GetDlgItem(panel, 121);
+        RECT stop_client{};
+        ::GetClientRect(stop_button, &stop_client);
+        const int needed = ui::ButtonContentWidth(stop_button);
+        const int extra = std::max(0, static_cast<int>(std::ceil(static_cast<float>(needed) / scale)) - 80);
+        CHECK(stop_client.right >= needed);
+        CHECK(std::abs(client.right - ui::theme::Scaled(static_cast<float>(310 + extra), scale)) <= 1);
         const RECT pause = Bounds(resume), elapsed = Bounds(::GetDlgItem(panel, 101)), stop = Bounds(::GetDlgItem(panel, 121));
         CHECK(std::abs((elapsed.left + elapsed.right) - (pause.right + stop.left)) <= 1);
         CHECK(pause.right < elapsed.left && elapsed.right < stop.left);
@@ -1003,6 +1011,8 @@ void InteractionCorrections() {
         tool(ToolId::Text);
         Pump(180);
         HWND font = ::GetDlgItem(editor.context_hwnd(), 2600);
+        const auto edit_selection = static_cast<DWORD>(::SendMessageW(font, CB_GETEDITSEL, 0, 0));
+        CHECK(LOWORD(edit_selection) == HIWORD(edit_selection));  // Nobody is typing: nothing is highlighted.
         ::SendMessageW(font, CB_SHOWDROPDOWN, TRUE, 0);
         Pump(20);
         COMBOBOXINFO combo{sizeof(combo)};

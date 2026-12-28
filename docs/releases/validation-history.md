@@ -390,6 +390,38 @@ changes), in the lab VM, by then at Windows 10 build 19045.6466:
   passed on the GDI fallback and the verdict marked it `VM-ok-but-fallback`,
   the provider's documented behaviour on a still desktop.
 
+## Validation of v1.4.0
+
+Prepared on the branch `ui/visual-polish` from `main` at `413d766` on
+2026-12-28 and 2026-12-29: the visual polish of
+[ADR-044](../decisions/ADR-044-icon-set-and-frame-paced-motion.md) and the
+split of `ui/native_controls` (ADR-043, amendment of 2026-12-28). The
+[release notes](v1.4.0.md) summarize it.
+
+| Step | Run | Result |
+|---|---|---|
+| Visual polish, first form | `20261228-231412-full` (125 %) | 68 passed, 1 failed: `annotation_editing_native`. A fully transparent property island let the pointer through; corrected |
+| Visual polish, corrected | `20261228-233043-full` (125 %) | Full 69 of 69, 1 retried |
+| With the split and the later corrections | `20261229-002212-full` (125 %) | 68 passed, 1 failed, 1 retried: the new check in `annotation_editing_native` found the text size still selected after its list closed; corrected |
+| That correction | `20261229-004406-full` (125 %) | Full 69 of 69, 2 retried |
+| The same sources at 150 % | `20261229-005839-full` (150 %) | 67 passed, 1 failed, 1 skipped, 1 retried: `ui_modernization_native` expected a fixed 310 DIP recording bar, which grows with the Stop caption; the test now checks that rule |
+| Final sources, configured as 1.4.0 | `20261229-011432-full` (150 %) | 68 passed, 1 skipped (`annotation_text_rendering`), 1 retried |
+| Final sources, configured as 1.4.0 | `20261229-012938-full` (125 %) | Full 69 of 69, 0 retried, 0 on a fallback path |
+
+- **Retries.** `real_desktop_recording_session` failed its first attempt in
+  four of these seven runs (three at 125 %, one at 150 %) on
+  `diagnostics.capture_attempts + 2 >= expected_attempts` and passed the
+  second each time. The branch changes no file under `recording`, `media`,
+  `capture` or `platform`. The same check failed once before, in the v1.2
+  preparation; why it is more frequent now was not investigated.
+  `ui_modernization_native` was retried once at 125 % because its window did
+  not get the foreground, and `scrollshot_realistic_desktop` once at 150 %.
+- **By the owner:** the look, from a preview build, and the README pictures
+  accepted (2026-12-29).
+- **Static checks:** every C++ file passes `scripts/format.ps1 -Check`; the
+  hygiene check green; Fast tier on the host 32 of 32.
+- **Not validated:** the smoothness of the motion on a physical display.
+
 ## Validation of v1.3.2
 
 Prepared on the branch `release/v1.3.2` from `main` at `dcc2d8d` on

@@ -148,6 +148,13 @@ void PlaceComboEdit(HWND combo) {
     CentreSingleLine(info.hwndItem, area);
     ::SetWindowPos(info.hwndItem, nullptr, area.left, area.top, area.right - area.left, area.bottom - area.top, SWP_NOZORDER | SWP_NOACTIVATE);
 }
+/// A combo box selects its text whenever it is resized, refilled or closed, and its
+/// EDIT shows that selection without the focus: the value looked half edited.
+void ClearIdleComboSelection(HWND combo) {
+    const HWND focus = ::GetFocus();
+    if (focus == combo || ::IsChild(combo, focus)) { return; }
+    ::SendMessageW(combo, CB_SETEDITSEL, 0, MAKELPARAM(-1, 0));
+}
 LRESULT CALLBACK InputProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR) {
     if (message == WM_NCDESTROY) { ::RemoveWindowSubclass(hwnd, InputProc, id); }
     if (message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX) { return ControlBackground(wparam, theme::Current().text); }
@@ -196,6 +203,10 @@ LRESULT CALLBACK InputProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
     }
     const LRESULT result = ::DefSubclassProc(hwnd, message, wparam, lparam);
     if (combo && (message == WM_SIZE || message == WM_SETFONT || message == CB_SETITEMHEIGHT)) { PlaceComboEdit(hwnd); }
+    if (combo && (message == WM_SIZE || message == WM_SETTEXT || message == CB_SETCURSEL || message == CB_SHOWDROPDOWN ||
+                  (message == WM_COMMAND && HIWORD(wparam) == EN_KILLFOCUS))) {
+        ClearIdleComboSelection(hwnd);
+    }
     if (message == WM_NCPAINT || message == WM_PAINT || message == WM_SETFOCUS || message == WM_KILLFOCUS || message == theme::kChangedMessage) {
         HDC dc = ::GetWindowDC(hwnd);
         RECT r{}, client{};

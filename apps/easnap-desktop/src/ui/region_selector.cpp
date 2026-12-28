@@ -310,8 +310,9 @@ void RegionSelector::RenderGdi(HDC dc, const RECT& monitor_rect, float scale, HF
             const LONG x = cursor_.x - monitor_rect.left;
             const LONG y = cursor_.y - monitor_rect.top;
             const int width = theme::Scaled(1.0f, scale);
-            theme::DrawSolidLine(dc, POINT{monitor.left, y}, POINT{monitor.right, y}, theme::Current().guide, width);
-            theme::DrawSolidLine(dc, POINT{x, monitor.top}, POINT{x, monitor.bottom}, theme::Current().guide, width);
+            const LONG left = x - width / 2, top = y - width / 2;
+            theme::FillSolid(dc, RECT{monitor.left, top, monitor.right, top + width}, theme::Current().guide);
+            theme::FillSolid(dc, RECT{left, monitor.top, left + width, monitor.bottom}, theme::Current().guide);
         }
         return;
     }
@@ -349,7 +350,7 @@ void RegionSelector::RenderGdi(HDC dc, const RECT& monitor_rect, float scale, HF
     ::swprintf(label, ARRAYSIZE(label), L"%ld \u00D7 %ld", platform::RectWidth(selection_),
                platform::RectHeight(selection_));
     const RECT box = SizeLabelRect(selection, monitor, scale);
-    theme::FillRounded(dc, box, theme::Scaled(4.0f, scale), theme::Current().panel);
+    theme::FillRoundedOnKey(dc, box, theme::Scaled(4.0f, scale), theme::Current().panel);
     theme::DrawLabel(dc, box, label, theme::Current().text, label_font,
                      DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
 }

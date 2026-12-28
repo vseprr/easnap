@@ -1450,7 +1450,7 @@ private:
         const float scale = monitor_.scale();
         if (!controller_.document_label().empty()) {
             const RECT box = DocumentLabelRect();
-            theme::FillRounded(dc, box, theme::Scaled(4.0f, scale), theme::Current().panel);
+            theme::FillRoundedOnKey(dc, box, theme::Scaled(4.0f, scale), theme::Current().panel);
             theme::DrawLabel(dc, box, controller_.document_label().c_str(), theme::Current().text, label_font_,
                              DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
         }
@@ -1463,8 +1463,8 @@ private:
         const LONG thumb = std::clamp<LONG>(static_cast<LONG>(visible * static_cast<float>(length)), shortest, length);
         const LONG top = track.top + static_cast<LONG>(std::min(controller_.document_top_fraction() / (1.0f - visible), 1.0f) *
                                                        static_cast<float>(length - thumb));
-        theme::FillRounded(dc, RECT{track.left, top, track.right, top + thumb}, theme::Scaled(2.5f, scale),
-                           theme::Current().scroll_thumb);
+        theme::FillRoundedOnKey(dc, RECT{track.left, top, track.right, top + thumb}, theme::Scaled(2.5f, scale),
+                                theme::Current().scroll_thumb);
     }
 
 public:
@@ -1504,7 +1504,7 @@ private:
         const LONG left = (panel.left + panel.right) / 2 - width / 2;
         const LONG top = panel.bottom + padding;
         const RECT box{left, top, left + width, top + height};
-        theme::FillRounded(dc, box, theme::Scaled(6.0f, scale), theme::Current().panel);
+        theme::FillRoundedOnKey(dc, box, theme::Scaled(6.0f, scale), theme::Current().panel);
         theme::DrawLabel(dc, box, notice.c_str(), theme::Current().text, label_font_,
                          DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
     }

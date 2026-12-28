@@ -347,6 +347,23 @@ public:
             x = placed.left;
             y = placed.top;
             user_positioned_ = false;
+        } else if (have_current_rect && (platform::RectWidth(current_rect) != outer_width ||
+                                         platform::RectHeight(current_rect) != outer_height)) {
+            // The control bar of a recording is smaller than the options it
+            // replaces: it is placed for its own size, or stays centred where
+            // the user put the panel.
+            const bool beside_frame = platform::MonitorForRect(owner_.region_).handle == monitor.handle;
+            if (!user_positioned_ && beside_frame) {
+                const RECT placed = PlaceIslandForFrame(owner_.region_, monitor.bounds, available,
+                                                        SIZE{outer_width, outer_height}, margin, RECT{})
+                                        .rect;
+                x = placed.left;
+                y = placed.top;
+            } else {
+                x += (static_cast<LONG>(platform::RectWidth(current_rect)) - outer_width) / 2;
+            }
+            x = ClampCoordinate(x, monitor.work_area.left, monitor.work_area.right - outer_width);
+            y = ClampCoordinate(y, monitor.work_area.top, monitor.work_area.bottom - outer_height);
         } else if (clamp_to_work_area) {
             x = ClampCoordinate(x, monitor.work_area.left,
                                 monitor.work_area.right - outer_width);
@@ -814,9 +831,10 @@ private:
                                ? region.right
                                : region.right - thickness;
         const UINT flags = SWP_NOACTIVATE | (owner_.visible_ ? SWP_SHOWWINDOW : 0);
-        ::SetWindowPos(boundaries_[0], HWND_TOPMOST, region.left, top, width,
+        // The horizontal strips reach over the vertical ones, closing the corners.
+        ::SetWindowPos(boundaries_[0], HWND_TOPMOST, left, top, right + thickness - left,
                        thickness, flags);
-        ::SetWindowPos(boundaries_[1], HWND_TOPMOST, region.left, bottom, width,
+        ::SetWindowPos(boundaries_[1], HWND_TOPMOST, left, bottom, right + thickness - left,
                        thickness, flags);
         ::SetWindowPos(boundaries_[2], HWND_TOPMOST, left, region.top, thickness,
                        height, flags);
