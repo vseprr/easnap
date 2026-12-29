@@ -421,6 +421,24 @@ split of `ui/native_controls` (ADR-043, amendment of 2026-12-28). The
 - **Static checks:** every C++ file passes `scripts/format.ps1 -Check`; the
   hygiene check green; Fast tier on the host 32 of 32.
 - **Not validated:** the smoothness of the motion on a physical display.
+- **Pull request #31:** its eight checks passed, the Debug job at the second
+  attempt; merged as `808b477`. In the first attempt (run `52401665412`)
+  `diagnostics_log_and_crash_reports` found no report from five children
+  (`write failed with 0x800706F8, attempts: 4`) and no crash line from the
+  stack overflow; it also failed on `main` at `413d766` on 2026-11-18 (run
+  `44315058014`). In the same attempt `mp4_trim_export_backend` failed
+  its export with audio (`hr=0xC00D3E85`). Both have failed on the hosted
+  runner before; the branch does not change their sources, and the causes
+  are unknown.
+- **The Release workflow** (run `52408186945`, tag `v1.4.0` on `808b477`)
+  passed at the first attempt: validation, the Build matrix, the sanitizer,
+  format, clang-tidy, hygiene and the draft. Before publication, on the
+  development PC: the setup, the ZIP and the symbols ZIP matched their
+  SHA-256 files; `gh attestation verify` passed for the setup and the ZIP;
+  `Easnap.exe`, `EasnapPreviewHost.exe` (from the ZIP) and the setup
+  reported product version 1.4.0 and file version 1.4.0.0. The packaged
+  installer was not installed before publication. Published on 2026-12-29
+  as the latest release.
 
 ## Validation of v1.3.2
 
