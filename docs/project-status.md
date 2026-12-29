@@ -12,19 +12,18 @@ This file keeps no per-release sections.
 
 ## Baseline
 
-- Latest stable release: [v1.4.0](releases/v1.4.0.md), published on
-  2026-12-29 from `main` at `808b477`, the merge of pull request #31: the
-  visual polish below. Earlier releases are listed in the
-  [documentation index](README.md).
+- Latest stable release: [v1.4.1](releases/v1.4.1.md), published on
+  2026-12-29 from `main` at `9552cf1`, the merge of pull request #33: the
+  remaining corrections below, a maintenance release with no visible change.
+  Earlier releases are listed in the [documentation index](README.md).
 - The Release workflow passed at the first attempt and the packages were
   verified before publication
-  ([records](releases/validation-history.md#validation-of-v140)).
+  ([records](releases/validation-history.md#validation-of-v141)).
 
 ## Remaining corrections (branch `fix/remaining-corrections`)
 
 What the structure refactor and the visual polish left open; no visible
-change. Prepared as v1.4.1 ([notes](releases/v1.4.1.md)) in pull request #33,
-not published. The owner used the Release build on 2026-12-29 and found no
+change. Published as v1.4.1 ([notes](releases/v1.4.1.md)). The owner used the Release build on 2026-12-29 and found no
 problem.
 
 - **Implemented.**
@@ -53,9 +52,9 @@ problem.
   `recording_pause_stop_stress`, below). `20261229-070338-full`, before the
   corrections from the reviews: 70 of 70, `island_capture_exclusion` on retry
   (a window slid in above the taskbar at the right edge, as notifications do).
-- **Not validated.** The crash-report change on a processor with AMX: only the
-  hosted runner has shown the failure, so its Release and Debug jobs are the
-  test.
+  The crash-report test passed on the hosted runner on a processor with AMX,
+  the kind on which it failed before, in a Debug and in a Release build; the
+  Build workflow prints the processor state of each run.
 - **Found, not changed.** A drag that is still held when the Save dialog opens
   or a copy starts stays open afterwards, so the next pointer move changes the
   annotation; older than this branch, found by reading. A second thread that
@@ -167,7 +166,8 @@ given change is in the [change map](ui/change-map.md).
 - **The published packages:** from beta.2 on, each release's draft packages
   were checked against their SHA-256 files and attestations before
   publication (for beta.1 nobody downloaded them); the packaged installer was
-  not installed before v1.3.0, v1.3.1, v1.3.2 or v1.4.0 were published.
+  not installed before v1.3.0, v1.3.1, v1.3.2, v1.4.0 or v1.4.1 were
+  published.
 - **Package managers:** the generated winget manifests pass `winget validate`
   locally (2026-11-07); Scoop was not tried; nothing was submitted.
 - A real crash (the handler is exercised by a test process that links the same
@@ -230,8 +230,8 @@ given change is in the [change map](ui/change-map.md).
   not only the test, though it was seen nowhere else. The next failure logs
   which stream had already ended. If one had, the deselection of a finished
   stream (`SetStreamSelection`) is the suspect.
-  `diagnostics_log_and_crash_reports` fails there too; its likely cause is
-  corrected above and waits for a run on that runner. History:
+  `diagnostics_log_and_crash_reports` failed there too until the correction
+  above. History:
   [validation records](releases/validation-history.md#validation-of-v110-beta2).
 - The AddressSanitizer job is not a required check; once,
   `incremental_test_selection` hit its 30 s timeout there.
