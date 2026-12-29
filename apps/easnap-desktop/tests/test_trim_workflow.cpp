@@ -14,6 +14,7 @@
 
 #include "media/preview_transport.h"
 #include "ui/trim_layout.h"
+#include "ui/ui_theme.h"
 
 using easnap::app::SessionState;
 using easnap::app::TrimExportController;
@@ -1620,7 +1621,7 @@ void TestTrimLayoutContainmentAcrossDpiAndResize() {
                     const auto current = easnap::ui::CalculateTrimWindowLayout(
                         dip(size.first), dip(size.second), scale, dip(status), exporting, font);
                     CHECK(easnap::ui::IsTrimWindowLayoutContained(current, dip(size.first), dip(size.second)));
-                    CHECK(current.video.y == dip(easnap::ui::kTrimChromeHeightDip));
+                    CHECK(current.video.y == dip(easnap::ui::theme::kCaptionHeight));
                     CHECK(current.video.height >= dip(24));
                     CHECK(current.video.bottom() <= current.timeline.y);
                     CHECK(current.timeline_label_height >= font.line_height);

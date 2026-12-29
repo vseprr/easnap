@@ -1,38 +1,26 @@
-// Easnap - screenshot annotation editor implementation.
+// Easnap - screenshot annotation editor: the session, the document, the image
+// and its export. Messages, keys and buttons are in screenshot_editor_input.cpp.
 #include "editor/screenshot_editor.h"
 
-#include "editor/annotation_renderer.h"
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
 #include "editor/annotation_tools.h"
-#include "editor/editor_export.h"
-#include "editor/key_commands.h"
 #include "editor/toolbar_item.h"
 #include "platform/graphics_device.h"
 #include "platform/image_output.h"
 #include "platform/screen_geometry.h"
 #include "platform/window_class.h"
-#include "ui/island_layout.h"
 #include "strings/strings.h"
 #include "ui/buttons.h"
 #include "ui/capture_exclusion.h"
 #include "ui/capture_workspace.h"
 #include "ui/control_ids.h"
-#include "ui/image_destination.h"
 #include "ui/image_export_outcome.h"
-#include "ui/native_window.h"
 #include "ui/pointer.h"
 #include "ui/popup_menu.h"
 #include "ui/ui_theme.h"
-#include <commctrl.h>
-
-#include <windowsx.h>
-
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <cwchar>
-#include <iterator>
-#include <deque>
-#include <cwctype>
 
 namespace easnap::editor {
 namespace {
@@ -46,9 +34,6 @@ constexpr DWORD kEditorExStyle = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_CONTRO
 // Smallest useful window, in device-independent pixels of the client area.
 constexpr float kMinClientWidth = 460.0f;
 constexpr float kMinClientHeight = kToolbarRowHeight;
-
-/// Rows of each preview band of a document taller than kWholeBitmapRows.
-constexpr int kPreviewBandRows = 4096;
 
 /// Grows `rect` by the non-client frame of `style`. Uses the per-monitor aware
 /// entry point when the running build of Windows offers it (capability probing,
@@ -180,6 +165,10 @@ void ScreenshotEditor::SetWatermarkText(std::wstring text) {
     context_panel_.Sync();
     Invalidate();
 }
+const Annotation* ScreenshotEditor::SelectedAnnotation() const {
+    return selected_ && *selected_ < document_.annotations().size() ? &document_.annotations()[*selected_] : nullptr;
+}
+float ScreenshotEditor::HandleReach() const { return 9 * scale_ / view_.zoom; }
 RECT ScreenshotEditor::IslandKeepClear() const { return callbacks_.keep_clear ? callbacks_.keep_clear() : RECT{}; }
 SIZE ScreenshotEditor::island_group_size() const noexcept { return context_panel_.GroupSize(); }
 void ScreenshotEditor::SetFrameInteracting(bool interacting) {
@@ -262,6 +251,16 @@ void ScreenshotEditor::LayoutClient(int client_width, int client_height) {
     SyncToolbarControls();
 }
 
+LRESULT ScreenshotEditor::OnGetMinMaxInfo(LPARAM lparam) const {
+    RECT minimum{0, 0, static_cast<LONG>(kMinClientWidth * scale_),
+                 static_cast<LONG>(kMinClientHeight * scale_)};
+    AdjustForNonClient(minimum, static_cast<UINT>(std::lround(scale_ * 96.0f)));
+    auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
+    info->ptMinTrackSize.x = platform::RectWidth(minimum);
+    info->ptMinTrackSize.y = platform::RectHeight(minimum);
+    return 0;
+}
+
 // ---------------------------------------------------------------------------
 // Lifecycle
 // ---------------------------------------------------------------------------
@@ -272,17 +271,11 @@ void ScreenshotEditor::ResetSession() {
     // reachable once that capture is gone.
     document_.Reset();
     selected_.reset();
-    transforming_ = false;
+    gesture_.Reset();
     frame_interacting_ = false;
     island_user_positioned_ = false;
     text_editor_.Reset();
-    pending_ = Annotation{};
-    has_pending_ = false;
-    dragging_ = false;
-    redaction_revision_ = UINT64_MAX;
-    redaction_.Reset();
-    image_bitmap_.Reset();
-    band_top_ = band_rows_ = 0;
+    painter_.ForgetImage();
 }
 
 void ScreenshotEditor::CreateTextFormats() {
@@ -321,7 +314,7 @@ bool ScreenshotEditor::OpenDocument(platform::BgraImage& image, const RECT& view
     }
     source_image_ = std::move(image);
     image = platform::BgraImage{};
-    redaction_revision_ = UINT64_MAX;
+    painter_.InvalidateEffects();
     ApplyView(view);
     return true;
 }
@@ -407,7 +400,7 @@ bool ScreenshotEditor::SetImage(platform::BgraImage image) {
     source_image_ = std::move(image);
     source_bounds_ = region_;
     ResetFixedView();
-    redaction_revision_ = UINT64_MAX;
+    painter_.InvalidateEffects();
     Invalidate();
     return true;
 }
@@ -468,7 +461,7 @@ void ScreenshotEditor::ImagePointer(UINT message, POINT point) {
             break;
         case WM_LBUTTONDBLCLK: {
             if (!FeatureUsed()) { break; }
-            const auto hit = document_.HitTest(ToImagePoint(point), 5.0f / zoom_);
+            const auto hit = document_.HitTest(ToImagePoint(point), 5.0f / view_.zoom);
             if (hit && IsTextTool(document_.annotations()[*hit].tool)) {
                 CancelStroke();
                 text_editor_.Start(hit, point);
@@ -586,9 +579,7 @@ void ScreenshotEditor::Destroy() {
     ResetSession();
 
     toolbar_.DestroyTooltip();
-    image_target_.Reset();
-    image_bitmap_.Reset();
-    image_brush_.Reset();
+    painter_.ReleaseDevice();
     if (hwnd_ != nullptr) {
         platform::UnbindWindowOwner(hwnd_);
         ::DestroyWindow(hwnd_);
@@ -609,17 +600,7 @@ void ScreenshotEditor::Invalidate() const {
 }
 
 RECT ScreenshotEditor::DesktopDamage(const RECT& source_damage) const {
-    if (::IsRectEmpty(&source_damage)) { return {}; }
-    // A reduced view filters the picture, so a changed image pixel also shows
-    // in the screen pixels of its neighbours.
-    const float bleed = zoom_ < 1.0f ? 1.0f : 0.0f;
-    // Image pixels to desktop pixels, rounded outwards.
-    const RECT desktop_damage{
-        static_cast<LONG>(std::floor(view_origin_.x + (static_cast<float>(source_damage.left) - bleed) * zoom_)),
-        static_cast<LONG>(std::floor(view_origin_.y + (static_cast<float>(source_damage.top) - bleed) * zoom_)),
-        static_cast<LONG>(std::ceil(view_origin_.x + (static_cast<float>(source_damage.right) + bleed) * zoom_)),
-        static_cast<LONG>(std::ceil(view_origin_.y + (static_cast<float>(source_damage.bottom) + bleed) * zoom_))};
-    return platform::IntersectRects(desktop_damage, region_);
+    return platform::IntersectRects(view_.DesktopPixels(source_damage), region_);
 }
 
 void ScreenshotEditor::InvalidateImage(const RECT& source_damage) const {
@@ -629,8 +610,6 @@ void ScreenshotEditor::InvalidateImage(const RECT& source_damage) const {
 }
 
 void ScreenshotEditor::ResetFixedView() {
-    zoom_ = 1.0f;
-    view_origin_ = D2D1::Point2F(static_cast<float>(source_bounds_.left), static_cast<float>(source_bounds_.top));
     view_ = ImageView{};
     view_.viewport = source_bounds_;
     view_.image_width = source_image_.width;
@@ -640,8 +619,6 @@ void ScreenshotEditor::ResetFixedView() {
 void ScreenshotEditor::ApplyView(const ImageView& view, bool notify) {
     const bool moved = ::EqualRect(&view.viewport, &region_) == FALSE;
     view_ = view;
-    zoom_ = view.zoom;
-    view_origin_ = view.origin();
     region_ = view.viewport;
     if (text_editor_.editing()) { text_editor_.Layout(); }
     // The workspace moves its image plane before anything is repainted into it.
@@ -653,7 +630,7 @@ void ScreenshotEditor::ApplyView(const ImageView& view, bool notify) {
 void ScreenshotEditor::ScrollDocument(float delta_x, float delta_y) {
     if (!document_mode_ || !has_image()) { return; }
     const ImageView next = LayoutImageView(source_image_.width, source_image_.height, view_area_, view_preferred_left_,
-                                           zoom_, view_.scroll_x + delta_x, view_.scroll_y + delta_y);
+                                           view_.zoom, view_.scroll_x + delta_x, view_.scroll_y + delta_y);
     if (next.scroll_x != view_.scroll_x || next.scroll_y != view_.scroll_y) { ApplyView(next); }
 }
 
@@ -669,13 +646,13 @@ void ScreenshotEditor::ZoomDocument(float zoom, POINT anchor) {
 }
 
 void ScreenshotEditor::Wheel(int delta, bool control, bool shift, POINT desktop_point) {
-    if (!document_mode_ || !visible_ || !has_image() || dragging_ || transforming_ || delta == 0) { return; }
+    if (!document_mode_ || !visible_ || !has_image() || gesture_.active() || delta == 0) { return; }
     if (control) {
-        ZoomDocument(StepZoom(zoom_, delta > 0 ? 1 : -1), desktop_point);
+        ZoomDocument(StepZoom(view_.zoom, delta > 0 ? 1 : -1), desktop_point);
         return;
     }
     // One wheel notch moves 96 DIP of the screen, whatever the scale.
-    const float step = 96.0f * scale_ / zoom_ * (static_cast<float>(delta) / static_cast<float>(WHEEL_DELTA));
+    const float step = 96.0f * scale_ / view_.zoom * (static_cast<float>(delta) / static_cast<float>(WHEEL_DELTA));
     if (shift) {
         ScrollDocument(-step, 0.0f);
     } else {
@@ -689,510 +666,28 @@ platform::BgraImage ScreenshotEditor::TakeImage() {
     return image;
 }
 
-RECT ScreenshotEditor::AnnotationDamage(const Annotation& annotation, bool selected) const {
-    const auto bounds = annotation.bounds();
-    // Stroke ends, arrow heads and the mosaic brush reach past the points.
-    float pad = std::max(annotation.style.brush_size, annotation.style.thickness * 6.0f) + 3.0f;
-    // Glyphs overhang their layout box, and outlined text is stroked around it.
-    if (IsTextTool(annotation.tool)) { pad += annotation.FontPixels(); }
-    // The selection frame and its handles keep their size on screen.
-    if (selected) { pad += kSelectionReach * scale_ / zoom_; }
-    // Antialiasing reaches one screen pixel further.
-    pad += 1.0f / zoom_;
-    return RECT{static_cast<LONG>(std::floor(bounds.left - pad)), static_cast<LONG>(std::floor(bounds.top - pad)),
-                static_cast<LONG>(std::ceil(bounds.right + pad)), static_cast<LONG>(std::ceil(bounds.bottom + pad))};
-}
-
-RECT ScreenshotEditor::PendingDamage() const {
-    if (pending_.tool == ToolId::Text) { return RECT{0, 0, source_image_.width, source_image_.height}; }
-    return AnnotationDamage(pending_, false);
-}
-
-// ---------------------------------------------------------------------------
-// Message handling
-// ---------------------------------------------------------------------------
-
-LRESULT ScreenshotEditor::HandleMessage(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
-    if (ui::ConsumePopupInput(message, wparam)) { return 0; }
-    if (message == platform::kMsgImageExportCompleted && hwnd == hwnd_) {
-        OnExportCompleted(static_cast<platform::ImageExportJob::Generation>(wparam));
-        return 0;
-    }
-    if (message == WM_SETCURSOR && exporting()) { return OnBusyCursor(); }
-    // The property island's timers, slider scrolls and font size list.
-    if (const auto handled = context_panel_.HandleMessage(hwnd, message, wparam, lparam)) { return *handled; }
-    // The typing pointer's timer and the text field's control colour.
-    if (const auto handled = text_editor_.HandleMessage(message, wparam, lparam)) { return *handled; }
-    const bool auxiliary = hwnd_ && hwnd != hwnd_;
-    if (auxiliary) {
-        if (const auto handled = OnAuxiliaryMessage(hwnd, message, wparam)) { return *handled; }
-    }
-    if (message == WM_CTLCOLOREDIT || message == WM_CTLCOLORLISTBOX || message == WM_CTLCOLORSTATIC) {
-        return ui::ControlBackground(wparam, ui::theme::Current().text);
-    }
-    switch (message) {
-        case ui::theme::kChangedMessage: return OnThemeChanged(hwnd);
-        case WM_COMMAND: OnCommand(LOWORD(wparam), HIWORD(wparam)); return 0;
-        case WM_PRINTCLIENT: toolbar_.Paint(reinterpret_cast<HDC>(wparam), scale_); return 0;
-        case WM_NCHITTEST: return OnNcHitTest(hwnd, lparam);
-        case WM_NCLBUTTONDBLCLK: return OnGripDoubleClick(wparam);
-        case WM_NCLBUTTONDOWN:
-            if (OnGripPress(wparam)) { return 0; }
-            break;
-        case WM_ENTERSIZEMOVE: return OnEnterSizeMove(auxiliary);
-        case WM_WINDOWPOSCHANGED: OnWindowPosChanged(auxiliary); break;
-        case WM_ERASEBKGND: return 1;
-        case WM_PAINT: return OnPaint(hwnd);
-        case WM_SIZE: return OnSize(wparam, lparam);
-        case WM_GETMINMAXINFO: return OnGetMinMaxInfo(lparam);
-        case WM_DPICHANGED: return OnDpiChanged(hwnd, wparam, lparam);
-        case WM_MOVING: return OnMoving(lparam);
-        case WM_MOUSEMOVE: return OnPointerMove(hwnd, lparam);
-        case WM_LBUTTONDOWN: return OnPointerDown(hwnd, lparam);
-        case WM_LBUTTONDBLCLK: return OnPointerDoubleClick();
-        case WM_LBUTTONUP: return OnPointerUp(hwnd, lparam);
-        case WM_CAPTURECHANGED: return OnCaptureChanged();
-        case WM_MOUSEWHEEL:
-        case WM_MOUSEHWHEEL: return OnMouseWheel(message, wparam, lparam);
-        case WM_CHAR: text_editor_.OnCharacter(static_cast<wchar_t>(wparam)); return 0;
-        case WM_KEYDOWN: OnKeyDown(wparam, lparam); return 0;
-        case WM_CLOSE: RequestDiscard(); return 0;
-        case WM_DESTROY: return 0;
-        default: break;
-    }
-    return ::DefWindowProcW(hwnd, message, wparam, lparam);
-}
-
-LRESULT ScreenshotEditor::OnBusyCursor() {
-    ::SetCursor(::LoadCursorW(nullptr, IDC_APPSTARTING));
-    return TRUE;
-}
-
-std::optional<LRESULT> ScreenshotEditor::OnAuxiliaryMessage(HWND hwnd, UINT message, WPARAM wparam) {
-    if (message == WM_SIZE || message == WM_DPICHANGED || message == WM_GETMINMAXINFO) { return 0; }
-    if (message == WM_NCHITTEST) { return HTCLIENT; }
-    if (message == WM_PAINT || message == WM_PRINTCLIENT) {
-        PAINTSTRUCT ps{};
-        HDC dc = message == WM_PAINT ? ::BeginPaint(hwnd, &ps) : reinterpret_cast<HDC>(wparam);
-        if (hwnd == text_editor_.host()) {
-            RECT bounds{};
-            ::GetWindowRect(hwnd, &bounds);
-            RenderImage(dc, bounds);
-        } else {
-            context_panel_.Paint(dc, hwnd);
-        }
-        if (message == WM_PAINT) { ::EndPaint(hwnd, &ps); }
-        return 0;
-    }
-    if (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP || message == WM_MOUSEMOVE || message == WM_CAPTURECHANGED) { return 0; }
-    return std::nullopt;
-}
-
-LRESULT ScreenshotEditor::OnThemeChanged(HWND hwnd) {
-    ::RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
-    return 0; // No document/history/fade/placement work.
-}
-
-LRESULT ScreenshotEditor::OnNcHitTest(HWND hwnd, LPARAM lparam) {
-    POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-    ::ScreenToClient(hwnd, &point);
-    if (::ChildWindowFromPointEx(hwnd, point, CWP_SKIPINVISIBLE) == hwnd) { return HTCAPTION; }
-    return HTCLIENT;
-}
-
-LRESULT ScreenshotEditor::OnGripDoubleClick(WPARAM hit) {
-    if (hit == HTCAPTION) { FeatureUsed(); }
-    return 0; // Grip double-click never maximizes or completes.
-}
-
-bool ScreenshotEditor::OnGripPress(WPARAM hit) {
-    // The grip is part of the floating toolbar. Fix the image before
-    // Windows enters its native move loop; moving the island remains allowed.
-    return hit == HTCAPTION && !FeatureUsed();
-}
-
-LRESULT ScreenshotEditor::OnEnterSizeMove(bool auxiliary) {
-    if (!auxiliary) { island_user_positioned_ = true; }
-    return 0;
-}
-
-void ScreenshotEditor::OnWindowPosChanged(bool auxiliary) {
-    if (!auxiliary) { context_panel_.Place(); }
-}
-
-LRESULT ScreenshotEditor::OnPaint(HWND hwnd) {
-    PAINTSTRUCT ps{};
-    HDC dc = ::BeginPaint(hwnd, &ps);
-    toolbar_.Paint(dc, scale_);
-    ::EndPaint(hwnd, &ps);
-    return 0;
-}
-
-LRESULT ScreenshotEditor::OnSize(WPARAM kind, LPARAM lparam) {
-    if (kind == SIZE_MINIMIZED) {
-        return 0;
-    }
-    const int width = static_cast<int>(LOWORD(lparam));
-    const int height = static_cast<int>(HIWORD(lparam));
-    LayoutClient(width, height);
-    Invalidate();
-    return 0;
-}
-
-LRESULT ScreenshotEditor::OnGetMinMaxInfo(LPARAM lparam) const {
-    RECT minimum{0, 0, static_cast<LONG>(kMinClientWidth * scale_),
-                 static_cast<LONG>(kMinClientHeight * scale_)};
-    AdjustForNonClient(minimum, static_cast<UINT>(std::lround(scale_ * 96.0f)));
-    auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
-    info->ptMinTrackSize.x = platform::RectWidth(minimum);
-    info->ptMinTrackSize.y = platform::RectHeight(minimum);
-    return 0;
-}
-
-LRESULT ScreenshotEditor::OnDpiChanged(HWND hwnd, WPARAM wparam, LPARAM lparam) {
-    scale_ = static_cast<float>(HIWORD(wparam)) / 96.0f;
-    CreateTextFormats();
-    const auto* suggested = reinterpret_cast<const RECT*>(lparam);
-    if (suggested != nullptr) {
-        const auto monitor = platform::MonitorForRect(*suggested);
-        RECT available = monitor.work_area;
-        available.top = std::max(available.top, monitor.bounds.top + ui::theme::Scaled(
-                                                                         ui::theme::kPaletteButtonHeight + 2 * ui::theme::kPalettePadding, scale_));
-        const LONG width = std::min(platform::RectWidth(available), static_cast<LONG>(kIslandWidth * scale_));
-        BuildToolbar(static_cast<float>(width));
-        const LONG height = toolbar_.height();
-        const RECT placement = platform::ClampRectToBounds(
-            RECT{suggested->left, suggested->top, suggested->left + width, suggested->top + height}, available);
-        ::SetWindowPos(hwnd, nullptr, placement.left, placement.top, platform::RectWidth(placement),
-                       platform::RectHeight(placement), SWP_NOZORDER | SWP_NOACTIVATE);
-    }
-    // CreateTextFormats replaced the shared font; the context island
-    // still holds the deleted handle until its controls are resynced.
-    context_panel_.Sync();
-    Invalidate();
-    return 0;
-}
-
-LRESULT ScreenshotEditor::OnMoving(LPARAM lparam) {
-    auto* proposed = reinterpret_cast<RECT*>(lparam);
-    if (proposed) {
-        const auto monitor = platform::MonitorForRect(*proposed);
-        RECT available = monitor.work_area;
-        available.top = std::max(available.top, monitor.bounds.top +
-                                                    ui::theme::Scaled(ui::theme::kPaletteButtonHeight + 2 * ui::theme::kPalettePadding, monitor.scale()));
-        *proposed = platform::ClampRectToBounds(*proposed, available);
-    }
-    return TRUE;
-}
-
-LRESULT ScreenshotEditor::OnPointerMove(HWND hwnd, LPARAM lparam) {
-    const POINT pt{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-    if ((dragging_ || transforming_) && ::GetCapture() == hwnd) {
-        POINT desktop = pt;
-        ::ClientToScreen(hwnd, &desktop);
-        UpdateStroke(desktop);
-    }
-    return 0;
-}
-
-LRESULT ScreenshotEditor::OnPointerDown(HWND hwnd, LPARAM lparam) {
-    ::SetFocus(hwnd);
-    const POINT pt{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-    if (const auto item = toolbar_.HitTest(pt)) {
-        OnToolbarActivated(*item);
-    } else {
-        FeatureUsed();
-    } // Padding and empty toolbar space also fix the image.
-    return 0;
-}
-
-LRESULT ScreenshotEditor::OnPointerDoubleClick() {
-    FeatureUsed();
-    return 0;
-}
-
-LRESULT ScreenshotEditor::OnPointerUp(HWND hwnd, LPARAM lparam) {
-    // Finish the stroke *before* releasing capture: ReleaseCapture sends
-    // WM_CAPTURECHANGED synchronously, which cancels an unfinished one.
-    if (dragging_ || transforming_) {
-        POINT desktop{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-        ::ClientToScreen(hwnd, &desktop);
-        EndStroke(desktop);
-    }
-    if (::GetCapture() == hwnd) {
-        ::ReleaseCapture();
-    }
-    return 0;
-}
-
-LRESULT ScreenshotEditor::OnCaptureChanged() {
-    // Losing capture (alt-tab, resize, ...) must not leave a half stroke.
-    CancelStroke();
-    return 0;
-}
-
-LRESULT ScreenshotEditor::OnMouseWheel(UINT message, WPARAM wparam, LPARAM lparam) {
-    // An island that holds the focus receives the wheel where Windows
-    // routes it by focus. It belongs to the document all the same.
-    const int delta = GET_WHEEL_DELTA_WPARAM(wparam);
-    const WORD keys = GET_KEYSTATE_WPARAM(wparam);
-    const bool horizontal = message == WM_MOUSEHWHEEL;
-    Wheel(horizontal ? -delta : delta, (keys & MK_CONTROL) != 0, horizontal || (keys & MK_SHIFT) != 0,
-          POINT{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
-    return 0;
-}
-
-void ScreenshotEditor::OnCommand(int id, int notification) {
-    if (id == IDCANCEL) {
-        RequestDiscard();
-        return;
-    }
-    // The text field's EN_CHANGE.
-    if (text_editor_.HandleCommand(id, notification)) { return; }
-    // The property island's font size box, watermark field and clear button.
-    if (context_panel_.HandleCommand(id, notification) || context_panel_.syncing()) { return; }
-    if (notification == BN_CLICKED) {
-        if (const auto item = toolbar_.Find(id)) {
-            OnToolbarActivated(*item);
-            return;
-        }
-        if (const auto item = context_panel_.Find(id)) { OnToolbarActivated(*item); }
-    }
-}
-
-void ScreenshotEditor::OnKeyDown(WPARAM key, LPARAM flags) {
-    if (exporting()) {
-        // Nothing may change or end the image while it is copied or saved.
-        if (key != VK_CONTROL && key != VK_SHIFT && key != VK_MENU) { RefuseWhileExporting(); }
-        return;
-    }
-    if (text_editor_.ForwardKeyDown(key, flags)) { return; }
-    if (key == VK_ESCAPE && (transforming_ || dragging_ || document_.in_transaction())) {
-        // The rollback can remove the selected annotation (a watermark created in this transaction).
-        CancelStroke();
-        document_.CancelTransaction();
-        if (selected_ && *selected_ >= document_.annotations().size()) { selected_.reset(); }
-        // In the watermark field Esc reverts what was typed since the field
-        // took the focus. The focus stays there, so the next Esc reverts what
-        // is typed after this one, however often it is pressed.
-        if (context_owns_transaction_ && ::GetFocus() == context_panel_.Control(kWatermarkTextEdit) && PropertiesOf(ContextTool()).watermark) {
-            document_.BeginTransaction();
-        } else {
-            context_owns_transaction_ = false;
-        }
-        context_panel_.Sync();
-        Invalidate();
-        return;
-    }
-    if (key == VK_ESCAPE && selected_) {
-        Select({});
-        return;
-    }
-    if (key == VK_DELETE && selected_) {
-        document_.Remove(*selected_);
-        Select({});
-        return;
-    }
-    if (selected_ && *selected_ < document_.annotations().size() && key >= VK_LEFT && key <= VK_DOWN) {
-        auto a = document_.annotations()[*selected_];
-        const float step = (::GetKeyState(VK_SHIFT) & 0x8000) ? 10.0f : 1.0f;
-        for (auto& p : a.points) {
-            p.x += key == VK_LEFT ? -step : key == VK_RIGHT ? step
-                                                            : 0;
-            p.y += key == VK_UP ? -step : key == VK_DOWN ? step
-                                                         : 0;
-        }
-        document_.Replace(*selected_, std::move(a));
-        Invalidate();
-        return;
-    }
-    if (key == VK_TAB) {
-        ::SetFocus(::GetDlgItem(hwnd_, kToolButtons.first));
-        return;
-    }
-    const bool control = (::GetKeyState(VK_CONTROL) & 0x8000) != 0;
-    const bool shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
-    if (const auto command = FindKeyCommand(key, control, shift, document_mode_)) { RunKeyCommand(*command); }
-}
-
-void ScreenshotEditor::RunKeyCommand(KeyCommand command) {
-    const float page = static_cast<float>(platform::RectHeight(region_)) / zoom_ * 0.9f;
-    const POINT centre{(region_.left + region_.right) / 2, (region_.top + region_.bottom) / 2};
-    switch (command) {
-        case KeyCommand::ScrollPageUp: ScrollDocument(0.0f, -page); return;
-        case KeyCommand::ScrollPageDown: ScrollDocument(0.0f, page); return;
-        case KeyCommand::ScrollToTop: ScrollDocument(0.0f, -static_cast<float>(source_image_.height)); return;
-        case KeyCommand::ScrollToBottom: ScrollDocument(0.0f, static_cast<float>(source_image_.height)); return;
-        case KeyCommand::ScrollUp: ScrollDocument(0.0f, -48.0f * scale_ / zoom_); return;
-        case KeyCommand::ScrollDown: ScrollDocument(0.0f, 48.0f * scale_ / zoom_); return;
-        case KeyCommand::ScrollLeft: ScrollDocument(-48.0f * scale_ / zoom_, 0.0f); return;
-        case KeyCommand::ScrollRight: ScrollDocument(48.0f * scale_ / zoom_, 0.0f); return;
-        case KeyCommand::ZoomIn: ZoomDocument(StepZoom(zoom_, 1), centre); return;
-        case KeyCommand::ZoomOut: ZoomDocument(StepZoom(zoom_, -1), centre); return;
-        case KeyCommand::ZoomToFitWidth: ZoomDocument(FitWidthZoom(source_image_.width, view_area_), centre); return;
-        case KeyCommand::ZoomToActualSize: ZoomDocument(1.0f, centre); return;
-        case KeyCommand::Undo:
-        case KeyCommand::Redo: {
-            // The selection is cleared even when the image cannot be fixed.
-            selected_.reset();
-            if (!FeatureUsed()) { return; }
-            const auto revision = document_.revision();
-            if (command == KeyCommand::Redo) {
-                document_.Redo();
-            } else {
-                document_.Undo();
-            }
-            Invalidate();
-            NotifyMutation(revision);
-            return;
-        }
-        case KeyCommand::Copy:
-            if (!FeatureUsed()) { return; }
-            CompleteCopy();
-            return;
-        case KeyCommand::Save:
-            if (!FeatureUsed()) { return; }
-            SaveToFile();
-            return;
-        case KeyCommand::Pin:
-            if (!FeatureUsed()) { return; }
-            CompletePin();
-            return;
-        case KeyCommand::Discard: RequestDiscard(); return;
-        case KeyCommand::None: return;  // No row names it; see EveryKeyBindingHasCommand.
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Interaction
 // ---------------------------------------------------------------------------
 
-D2D1_POINT_2F ScreenshotEditor::ToImagePoint(POINT desktop_pt) const {
-    const float zoom = zoom_ > 0.0f ? zoom_ : 1.0f;
-    return D2D1::Point2F((static_cast<float>(desktop_pt.x) - view_origin_.x) / zoom,
-                         (static_cast<float>(desktop_pt.y) - view_origin_.y) / zoom);
-}
-
-void ScreenshotEditor::OnToolbarActivated(ToolbarItem item) {
-    if (exporting() && !(item.kind == ToolbarItem::Kind::Command && item.command == kCommandTheme)) {
-        RefuseWhileExporting();
-        return;
-    }
-    if (item.kind == ToolbarItem::Kind::Command && item.command == kCommandCancel) {
-        RequestDiscard();
-        return;
-    }
-    if (item.kind == ToolbarItem::Kind::Command && item.command == kCommandScrollshot) {
-        if (!has_image() && callbacks_.on_scrollshot) { callbacks_.on_scrollshot(); }
-        return;
-    }
-    if (item.kind == ToolbarItem::Kind::Command && item.command == kCommandTheme) {
-        const auto value = ui::theme::Preference() == app::AppearanceTheme::Light ? app::AppearanceTheme::Dark : app::AppearanceTheme::Light;
-        if (callbacks_.on_appearance) {
-            callbacks_.on_appearance(value);
-        } else {
-            ui::theme::ApplyPreference(value);
-            ui::theme::NotifyWindows();
-        }
-        return;
-    }
-    if (!FeatureUsed()) { return; }
-    if (item.identifier == kBrushMethodButton && ContextStyle().method == EffectMethod::Brush) {
-        context_panel_.ShowBrushPopup(!::IsWindowVisible(context_panel_.brush_popup()));
-        return;
-    }
-    if (item.kind == ToolbarItem::Kind::Command && item.command == kCommandCopy) {
-        CompleteCopy();
-        return;
-    }
-    if (item.kind == ToolbarItem::Kind::Command && item.command == kCommandPin) {
-        CompletePin();
-        return;
-    }
-    const auto revision = document_.revision();
-    if (item.kind == ToolbarItem::Kind::Tool || item.kind == ToolbarItem::Kind::Command) {
-        context_panel_.ShowBrushPopup(false);
-        text_editor_.Commit();
-        document_.CommitTransaction();
-        CancelStroke();
-    }
-    if (!visible_) { return; }
-    auto style = ContextStyle();
-    switch (item.kind) {
-        case ToolbarItem::Kind::Tool:
-            tool_ = item.tool;
-            selected_.reset();
-            if (tool_ == ToolId::Watermark) {
-                const auto& items = document_.annotations();
-                for (size_t i = 0; i < items.size(); ++i)
-                    if (items[i].tool == ToolId::Watermark) {
-                        selected_ = i;
-                        break;
-                    }
-            }
-            break;
-        case ToolbarItem::Kind::Color:
-            style.color = item.color;
-            ChangeStyle(style);
-            break;
-        case ToolbarItem::Kind::Thickness:
-            style.thickness = item.thickness;
-            ChangeStyle(style);
-            break;
-        case ToolbarItem::Kind::BrushSize:
-            style.brush_size = item.brush_size;
-            ChangeStyle(style);
-            context_panel_.ShowBrushPopup(false);
-            break;
-        case ToolbarItem::Kind::Option:
-            if (kTextModeButtons.Contains(item.identifier)) { style.text_mode = static_cast<TextMode>(kTextModeButtons.Index(item.identifier)); }
-            if (kEffectButtons.Contains(item.identifier)) { style.effect = static_cast<EffectMode>(kEffectButtons.Index(item.identifier)); }
-            if (kEffectMethodButtons.Contains(item.identifier)) {
-                // Application method is a new-tool default. Existing region or
-                // brush geometry retains its transform contract.
-                if (selected_) {
-                    selected_.reset();
-                    style = style_;
-                }
-                tool_ = ToolId::Mosaic;
-                style.method = static_cast<EffectMethod>(kEffectMethodButtons.Index(item.identifier));
-            }
-            if (kSpotlightShapeButtons.Contains(item.identifier)) { style.shape = static_cast<SpotlightShape>(kSpotlightShapeButtons.Index(item.identifier)); }
-            ChangeStyle(style);
-            break;
-        case ToolbarItem::Kind::Command:
-            selected_.reset();
-            if (item.command == kCommandUndo) { document_.Undo(); }
-            if (item.command == kCommandRedo) { document_.Redo(); }
-            if (item.command == kCommandClear) { document_.Clear(); }
-            if (item.command == kCommandSave && SaveToFile()) { return; }
-            break;
-    }
-    ReflowToolbar();
-    Invalidate();
-    NotifyMutation(revision);
-    if (item.identifier == kBrushMethodButton) { context_panel_.ShowBrushPopup(true); }
-}
-
 bool ScreenshotEditor::WantsPointer(POINT point) const {
     // While exporting, a click on the image is refused here instead of
     // completing the screenshot a second time.
-    if (exporting() || text_editor_.editing() || transforming_ || dragging_ || selected_) { return true; }
+    if (exporting() || text_editor_.editing() || gesture_.active() || selected_) { return true; }
     const auto p = ToImagePoint(point);
-    return tool_ != ToolId::Pointer || document_.HitTest(p, 5.0f / zoom_).has_value();
+    return tool_ != ToolId::Pointer || document_.HitTest(p, 5.0f / view_.zoom).has_value();
 }
 HCURSOR ScreenshotEditor::ImageCursor(POINT point) const {
     if (exporting()) { return ::LoadCursorW(nullptr, IDC_APPSTARTING); }
     const auto p = ToImagePoint(point);
     if (selected_ && *selected_ < document_.annotations().size()) {
-        const auto handles = document_.annotations()[*selected_].Handles();
-        for (size_t i = 0; i < handles.size(); ++i)
-            if (std::hypot(p.x - handles[i].x, p.y - handles[i].y) <= 9 * scale_ / zoom_) {
-                return ::LoadCursorW(nullptr, handles.size() == 2 ? IDC_CROSS : i % 2 == 0 ? IDC_SIZENWSE
-                                                                                           : IDC_SIZENESW);
-            }
+        const auto& selected = document_.annotations()[*selected_];
+        if (const auto handle = HandleAt(selected, p, HandleReach())) {
+            return ::LoadCursorW(nullptr, selected.Handles().size() == 2 ? IDC_CROSS : *handle % 2 == 0 ? IDC_SIZENWSE
+                                                                                                        : IDC_SIZENESW);
+        }
     }
-    const bool movable = document_.HitTest(p, 5.0f / zoom_).has_value();
+    const bool movable = document_.HitTest(p, 5.0f / view_.zoom).has_value();
     return ::LoadCursorW(nullptr, movable ? IDC_SIZEALL : CursorFor(tool_));
 }
 void ScreenshotEditor::BeginStroke(POINT point) {
@@ -1200,14 +695,14 @@ void ScreenshotEditor::BeginStroke(POINT point) {
     if (text_editor_.editing()) {
         // Repeated clicks on the active object keep its editing session alive.
         // Only an actual outside click commits; that click never creates text.
-        if (selected_ && document_.annotations()[*selected_].HitTest(ToImagePoint(point), 5.0f / zoom_)) {
+        if (selected_ && document_.annotations()[*selected_].HitTest(ToImagePoint(point), 5.0f / view_.zoom)) {
             text_editor_.ForwardClick(point);
             return;
         }
         text_editor_.Commit();
         Select({});
         // Commit can remove an empty annotation and shift later indices.
-        const auto hit = document_.HitTest(ToImagePoint(point), 5.0f / zoom_);
+        const auto hit = document_.HitTest(ToImagePoint(point), 5.0f / view_.zoom);
         if (hit && IsTextTool(document_.annotations()[*hit].tool)) {
             text_editor_.Start(hit, point);
         }
@@ -1215,28 +710,14 @@ void ScreenshotEditor::BeginStroke(POINT point) {
     }
     if (!visible_) { return; }
     const auto p = ToImagePoint(point);
-    transform_handle_ = -1;
-    if (selected_ && *selected_ < document_.annotations().size()) {
-        const auto handles = document_.annotations()[*selected_].Handles();
-        for (size_t i = 0; i < handles.size(); ++i)
-            if (std::hypot(p.x - handles[i].x, p.y - handles[i].y) <= 9 * scale_ / zoom_) {
-                transform_handle_ = static_cast<int>(i);
-                break;
-            }
-    }
+    std::optional<size_t> handle;
+    if (const Annotation* selected = SelectedAnnotation()) { handle = HandleAt(*selected, p, HandleReach()); }
     // Hover-hit objects are selectable and movable with every creation tool.
     // Handles appear only after an explicit selection click.
-    std::optional<size_t> hit;
-    if (transform_handle_ >= 0) {
-        hit = selected_;
-    } else {
-        hit = document_.HitTest(p, 5.0f / zoom_);
-    }
+    const std::optional<size_t> hit = handle ? selected_ : document_.HitTest(p, 5.0f / view_.zoom);
     if (hit) {
         Select(hit);
-        original_ = document_.annotations()[*hit];
-        drag_origin_ = p;
-        transforming_ = true;
+        gesture_.BeginTransform(document_.annotations()[*hit], p, handle);
         context_owns_transaction_ = false;
         document_.BeginTransaction();
         return;
@@ -1253,122 +734,84 @@ void ScreenshotEditor::BeginStroke(POINT point) {
         text_editor_.Start({}, point);
         return;
     }
-    pending_ = {};
-    pending_.tool = tool_;
-    pending_.style = style_;
-    pending_.points = {p, p};
+    Annotation stroke;
+    stroke.tool = tool_;
+    stroke.style = style_;
+    stroke.points = {p, p};
     if (tool_ == ToolId::Spotlight)
         for (const auto& a : document_.annotations())
             if (a.tool == ToolId::Spotlight) {
-                pending_.style.opacity = a.style.opacity;
+                stroke.style.opacity = a.style.opacity;
                 break;
             }
-    has_pending_ = dragging_ = true;
-    InvalidateImage(PendingDamage());
+    gesture_.BeginStroke(std::move(stroke));
+    InvalidateImage(gesture_.PendingDamage(scale_, view_.zoom));
 }
 void ScreenshotEditor::UpdateStroke(POINT point) {
     const auto p = ToImagePoint(point);
-    if (transforming_ && selected_) {
+    if (gesture_.transforming() && selected_) {
         if (*selected_ >= document_.annotations().size()) { return; }
-        auto updated = original_;
-        if (transform_handle_ < 0) {
-            const float dx = p.x - drag_origin_.x;
-            const float dy = p.y - drag_origin_.y;
-            for (auto& q : updated.points) {
-                q.x += dx;
-                q.y += dy;
-            }
-        } else {
-            const auto handles = original_.Handles();
-            const D2D1_POINT_2F q{std::clamp(p.x, 0.0f, static_cast<float>(source_image_.width)), std::clamp(p.y, 0.0f, static_cast<float>(source_image_.height))};
-            if (handles.size() == 2) {
-                updated.points[transform_handle_ == 0 ? 0 : updated.points.size() - 1] = q;
-            } else {
-                updated.points = {handles[(static_cast<size_t>(transform_handle_) + 2) % 4], q};
-            }
-        }
+        auto updated = gesture_.Transformed(p, source_image_.width, source_image_.height);
         // Only the annotation where it was and where it is, with its
         // selection chrome, is repainted. Pixels a moved effect changes
         // elsewhere are found when the paint recomputes the effects
         // (RebuildRedactedBase). The toolbar does not change during the drag;
         // EndStroke brings it up to date.
         const size_t index = *selected_;
-        const RECT before = AnnotationDamage(document_.annotations()[index], true);
+        const RECT before = AnnotationDamage(document_.annotations()[index], true, scale_, view_.zoom);
         const uint64_t revision = document_.revision();
         document_.Replace(index, std::move(updated));
         if (document_.revision() == revision) { return; }
-        const RECT after = AnnotationDamage(document_.annotations()[index], true);
+        const RECT after = AnnotationDamage(document_.annotations()[index], true, scale_, view_.zoom);
         RECT damage{};
         ::UnionRect(&damage, &before, &after);
         InvalidateImage(damage);
         return;
     }
-    if (!has_pending_ || !dragging_) { return; }
-    const auto last = pending_.points.back();
-    if (p.x == last.x && p.y == last.y) { return; }
-    const bool freehand = IsFreehand(pending_);
-    RECT damage{};
-    if (freehand) {
-        const float pad = std::max(pending_.style.brush_size / 2, pending_.style.thickness) + 3;
-        damage = {static_cast<LONG>(std::floor(std::min(last.x, p.x) - pad)), static_cast<LONG>(std::floor(std::min(last.y, p.y) - pad)),
-                  static_cast<LONG>(std::ceil(std::max(last.x, p.x) + pad)), static_cast<LONG>(std::ceil(std::max(last.y, p.y) + pad))};
-        pending_.points.push_back(p);
-    } else {
-        const RECT before = PendingDamage();
-        pending_.points.back() = p;
-        const RECT after = PendingDamage();
-        ::UnionRect(&damage, &before, &after);
-    }
     // A spotlight that switches the darkening on changes every pixel; the
     // paint that recomputes it invalidates the rest (RebuildRedactedBase).
-    InvalidateImage(damage);
+    if (const auto damage = gesture_.ExtendStroke(p, scale_, view_.zoom)) { InvalidateImage(*damage); }
 }
 void ScreenshotEditor::EndStroke(POINT point) {
-    if (transforming_) {
+    if (gesture_.transforming()) {
         UpdateStroke(point);
-        transforming_ = false;
+        gesture_.EndTransform();
         document_.CommitTransaction();
         // Delete or undo during the drag leaves no selected annotation to compare.
-        const bool moved = selected_ && *selected_ < document_.annotations().size() && !original_.Same(document_.annotations()[*selected_]);
+        const bool moved = selected_ && *selected_ < document_.annotations().size() && !gesture_.original().Same(document_.annotations()[*selected_]);
         if (callbacks_.on_document_committed && moved) { callbacks_.on_document_committed(); }
         Invalidate();
         return;
     }
-    if (!has_pending_ || !dragging_) { return; }
+    if (!gesture_.pending() || !gesture_.drawing()) { return; }
     const auto revision = document_.revision();
     UpdateStroke(point);
-    dragging_ = false;
-    const bool freehand = IsFreehand(pending_);
-    const auto box = NormalizedD2DRect(pending_.points.front(), pending_.points.back());
-    if (freehand || box.right - box.left >= 2 || box.bottom - box.top >= 2) {
-        document_.Apply(std::move(pending_));
+    if (auto stroke = gesture_.FinishStroke()) {
+        document_.Apply(std::move(*stroke));
         selected_.reset();
     }
-    has_pending_ = false;
     ReflowToolbar();
     Invalidate();
     NotifyMutation(revision);
 }
 void ScreenshotEditor::CancelStroke() {
-    if (transforming_) {
+    if (gesture_.transforming()) {
         document_.CancelTransaction();
-        transforming_ = false;
+        gesture_.EndTransform();
         Invalidate();
     }
-    if (!dragging_) { return; }
-    const RECT damage = PendingDamage();
-    dragging_ = has_pending_ = false;
-    pending_ = {};
+    if (!gesture_.drawing()) { return; }
     // A cancelled spotlight takes its darkening back from the whole picture;
     // the paint that recomputes the effects invalidates what lies outside.
-    InvalidateImage(damage);
+    InvalidateImage(gesture_.CancelStroke(scale_, view_.zoom));
 }
+
 // ---------------------------------------------------------------------------
 // Text field owner
 // ---------------------------------------------------------------------------
 
 TextEditorView ScreenshotEditor::text_view() const {
-    return {view_origin_, zoom_, scale_, document_mode_ ? region_ : source_bounds_, region_};
+    return {view_.origin(), view_.zoom, scale_, document_mode_ ? region_ : source_bounds_, region_};
 }
 HWND ScreenshotEditor::CreateTextHost(POINT point) {
     // This title identifies the text host to tests (FindWindow); it is not localized.
@@ -1381,72 +824,26 @@ void ScreenshotEditor::BeginTextTransaction() {
 }
 void ScreenshotEditor::BeginMoveFromText(POINT point) {
     if (!visible_ || !selected_) { return; }
-    original_ = document_.annotations()[*selected_];
-    drag_origin_ = ToImagePoint(point);
-    transform_handle_ = -1;
-    transforming_ = true;
+    gesture_.BeginTransform(document_.annotations()[*selected_], ToImagePoint(point), std::nullopt);
     context_owns_transaction_ = false;
     document_.BeginTransaction();
     ::SetCapture(hwnd_);
     ::SetFocus(hwnd_);
 }
 void ScreenshotEditor::TextCommitted() {
-    has_pending_ = false;
+    gesture_.ForgetPending();
     if (callbacks_.on_document_committed) { callbacks_.on_document_committed(); }
     Invalidate();
-}
-void ScreenshotEditor::DrawSelection(ID2D1RenderTarget* target, ID2D1SolidColorBrush* brush) const {
-    if (!selected_ || *selected_ >= document_.annotations().size()) { return; }
-    // Frame and handles keep their size on screen at every scale of the view.
-    DrawSelectionChrome(target, brush, document_.annotations()[*selected_], scale_ / zoom_);
 }
 
 // ---------------------------------------------------------------------------
 // Rendering
 // ---------------------------------------------------------------------------
 
-RECT ScreenshotEditor::RebuildRedactedBase(const RECT* painting) {
-    const bool effect_preview = has_pending_ && IsBaseEffect(pending_.tool);
-    if ((redaction_revision_ == document_.revision() && !effect_preview) || !has_image()) { return {}; }
-    std::vector<RedactionEffect> effects;
-    const auto add = [&](const Annotation& a) {
-        if (!IsBaseEffect(a.tool) || a.points.empty()) { return; }
-        RedactionEffect effect;
-        effect.box = a.bounds();
-        effect.strength = a.style.strength;
-        if (a.tool == ToolId::Spotlight) {
-            effect.kind = RedactionKind::Spotlight;
-            effect.dim = a.style.opacity / 100;
-            effect.corner_radius = 16 * a.style.image_scale;
-            effect.outline = a.style.shape == SpotlightShape::Ellipse ? RedactionOutline::Ellipse : a.style.shape == SpotlightShape::Rounded ? RedactionOutline::Rounded
-                                                                                                                                             : RedactionOutline::Rectangle;
-        } else {
-            effect.kind = a.style.effect == EffectMode::Pixelate ? RedactionKind::Pixelate : RedactionKind::Blur;
-            if (a.style.method == EffectMethod::Brush) {
-                effect.brush = true;
-                effect.brush_path = a.points;
-                effect.brush_radius = a.style.brush_size / 2;
-            }
-        }
-        effects.push_back(std::move(effect));
-    };
-    for (const auto& a : document_.annotations()) { add(a); }
-    if (effect_preview) { add(pending_); }
-    redaction_revision_ = effect_preview ? UINT64_MAX : document_.revision();
-    // Only the pixels an edit can influence are recomputed and uploaded.
-    const RECT changed = redaction_.Update(source_image_, std::move(effects));
-    if (::IsRectEmpty(&changed)) { return changed; }
-    // The bitmap holds rows [band_top_, band_top_ + band_rows_): the whole
-    // picture for a screenshot, the band on show for a tall document.
-    const LONG top = std::max<LONG>(changed.top, band_top_), bottom = std::min<LONG>(changed.bottom, band_top_ + band_rows_);
-    if (image_bitmap_ && bottom > top) {
-        const auto& image = redaction_.image();
-        const D2D1_RECT_U target{static_cast<UINT32>(changed.left), static_cast<UINT32>(top - band_top_), static_cast<UINT32>(changed.right), static_cast<UINT32>(bottom - band_top_)};
-        if (FAILED(image_bitmap_->CopyFromMemory(&target, image.row(top) + changed.left, static_cast<UINT32>(image.stride_bytes())))) {
-            image_bitmap_.Reset();
-            band_rows_ = 0;
-        }
-    }
+void ScreenshotEditor::RebuildRedactedBase(const RECT* painting) {
+    if (!has_image()) { return; }
+    const RECT changed = painter_.UpdateEffects(source_image_, document_, gesture_.pending());
+    if (::IsRectEmpty(&changed)) { return; }
     // Whatever invalidated this paint, every changed pixel reaches the
     // screen: what the paint does not cover is invalidated for the next one,
     // which finds nothing left to recompute.
@@ -1455,111 +852,17 @@ RECT ScreenshotEditor::RebuildRedactedBase(const RECT* painting) {
     if (!platform::IsEmptyRect(shown) && (painting == nullptr || !::IntersectRect(&covered, &shown, painting) || !::EqualRect(&covered, &shown))) {
         InvalidateImage(changed);
     }
-    return changed;
-}
-
-int ScreenshotEditor::EnsureBaseRows(int first, int end) {
-    const auto& image = redaction_.image();
-    if (!image_target_ || image.empty() || first < 0 || first >= image.height || end <= first) { return 0; }
-    end = std::min(end, image.height);
-    const int limit = static_cast<int>(std::min<UINT32>(image_target_->GetMaximumBitmapSize(), 16384u));
-    if (image.height <= std::min(kWholeBitmapRows, limit)) {
-        if (!image_bitmap_) {
-            image_bitmap_ = platform::CreateD2DBitmapForTarget(image_target_.Get(), image);
-            band_top_ = 0;
-            band_rows_ = image_bitmap_ ? image.height : 0;
-        }
-        return image_bitmap_ ? end - first : 0;
-    }
-    if (image_bitmap_ && first >= band_top_ && first < band_top_ + band_rows_) {
-        return std::min(end, band_top_ + band_rows_) - first;
-    }
-    // Centre the band on what is wanted, so scrolling a little reuses it.
-    const int rows = std::min({kPreviewBandRows, limit, image.height});
-    const int top = std::clamp(first - (rows - std::min(end - first, rows)) / 2, 0, image.height - rows);
-    if (!image_bitmap_) {
-        const D2D1_BITMAP_PROPERTIES properties = D2D1::BitmapProperties(
-            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96.0f, 96.0f);
-        if (FAILED(image_target_->CreateBitmap(D2D1::SizeU(static_cast<UINT32>(image.width), static_cast<UINT32>(rows)),
-                                               properties, &image_bitmap_))) {
-            image_bitmap_.Reset();
-        }
-    } else {
-        // Draw calls already issued still refer to the rows about to be replaced.
-        image_target_->Flush();
-    }
-    if (!image_bitmap_ ||
-        FAILED(image_bitmap_->CopyFromMemory(nullptr, image.row(top), static_cast<UINT32>(image.stride_bytes())))) {
-        image_bitmap_.Reset();
-        band_rows_ = 0;
-        return 0;
-    }
-    band_top_ = top;
-    band_rows_ = rows;
-    return std::min(end, band_top_ + band_rows_) - first;
 }
 
 void ScreenshotEditor::RenderImage(HDC dc, const RECT& bounds, const RECT* repaint) {
-    auto& graphics = platform::GraphicsEnvironment::Get();
-    if (!has_image() || !graphics.EnsureInitialized() || !dc) { return; }
+    if (!has_image() || !platform::GraphicsEnvironment::Get().EnsureInitialized() || !dc) { return; }
     RECT client{0, 0, platform::RectWidth(bounds), platform::RectHeight(bounds)};
     if (repaint) { client = platform::IntersectRects(client, *repaint); }
     RECT painting = client;
     ::OffsetRect(&painting, bounds.left, bounds.top);
     RebuildRedactedBase(&painting);
-    if (!image_target_) {
-        const auto properties = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-                                                             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96.0f, 96.0f);
-        if (FAILED(graphics.d2d_factory()->CreateDCRenderTarget(&properties, &image_target_))) { return; }
-        image_target_->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White), &image_brush_);
-    }
-    if (platform::IsEmptyRect(client) || FAILED(image_target_->BindDC(dc, &client))) { return; }
-    // Where image pixel (0, 0) falls in this paint, and which image rows the
-    // paint can show. A screenshot shows all of its rows.
-    const float origin_x = view_origin_.x - static_cast<float>(bounds.left + client.left);
-    const float origin_y = view_origin_.y - static_cast<float>(bounds.top + client.top);
-    int first_row = 0;
-    int end_row = source_image_.height;
-    if (document_mode_) {
-        first_row = std::clamp(static_cast<int>(std::floor(-origin_y / zoom_)) - 1, 0, source_image_.height);
-        end_row = std::clamp(static_cast<int>(std::ceil((static_cast<float>(platform::RectHeight(client)) - origin_y) / zoom_)) + 1,
-                             first_row, source_image_.height);
-    }
-    if (EnsureBaseRows(first_row, std::max(end_row, first_row + 1)) <= 0 || !image_bitmap_ || !image_brush_) { return; }
-    image_target_->BeginDraw();
-    const D2D1::Matrix3x2F translation = D2D1::Matrix3x2F::Translation(origin_x, origin_y);
-    image_target_->SetTransform(zoom_ == 1.0f ? translation : D2D1::Matrix3x2F::Scale(zoom_, zoom_) * translation);
-    image_target_->PushAxisAlignedClip(D2D1::RectF(0, 0, static_cast<float>(source_image_.width), static_cast<float>(source_image_.height)), D2D1_ANTIALIAS_MODE_ALIASED);
-    if (band_top_ == 0 && band_rows_ == source_image_.height && zoom_ == 1.0f) {
-        image_target_->DrawBitmap(image_bitmap_.Get());
-    } else {
-        // Reduced pictures are filtered; enlarged ones keep their pixels sharp.
-        const auto filter = zoom_ > 1.0f ? D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR
-                                         : D2D1_BITMAP_INTERPOLATION_MODE_LINEAR;
-        const float width = static_cast<float>(source_image_.width);
-        for (int row = first_row; row < end_row;) {
-            const int covered = EnsureBaseRows(row, end_row);
-            if (covered <= 0 || !image_bitmap_) { break; }
-            image_target_->DrawBitmap(image_bitmap_.Get(),
-                                      D2D1::RectF(0, static_cast<float>(row), width, static_cast<float>(row + covered)), 1.0f, filter,
-                                      D2D1::RectF(0, static_cast<float>(row - band_top_), width, static_cast<float>(row - band_top_ + covered)));
-            row += covered;
-        }
-    }
-    for (const auto& annotation : document_.annotations()) {
-        DrawAnnotation(image_target_.Get(), annotation, image_brush_.Get(), false);
-    }
-    if (has_pending_ && !IsBaseEffect(pending_.tool)) {
-        DrawAnnotation(image_target_.Get(), pending_, image_brush_.Get(), true);
-    }
-    DrawSelection(image_target_.Get(), image_brush_.Get());
-    image_target_->PopAxisAlignedClip();
-    if (FAILED(image_target_->EndDraw())) {
-        image_bitmap_.Reset();
-        image_brush_.Reset();
-        image_target_.Reset();
-        band_rows_ = 0;
-    }
+    painter_.Paint(dc, POINT{bounds.left, bounds.top}, client,
+                   {source_image_, document_, gesture_.pending(), SelectedAnnotation(), view_, scale_, document_mode_});
 }
 
 // ---------------------------------------------------------------------------
@@ -1568,7 +871,7 @@ void ScreenshotEditor::RenderImage(HDC dc, const RECT& bounds, const RECT* repai
 
 platform::BgraImage ScreenshotEditor::Composite() {
     RebuildRedactedBase();
-    return CompositeAnnotations(redaction_.image(), document_.annotations());
+    return CompositeAnnotations(painter_.base(), document_.annotations());
 }
 platform::BgraImage ScreenshotEditor::CompositeCommitted() {
     completing_ = true;

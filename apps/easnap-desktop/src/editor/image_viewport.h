@@ -26,6 +26,9 @@ struct ImageView {
     [[nodiscard]] D2D1_POINT_2F origin() const noexcept;
     [[nodiscard]] D2D1_POINT_2F ToImage(POINT desktop) const noexcept;
     [[nodiscard]] D2D1_POINT_2F ToDesktop(D2D1_POINT_2F image) const noexcept;
+    /// The desktop pixels that show `image_pixels`, rounded outwards and not
+    /// clipped to the viewport; empty for an empty rectangle.
+    [[nodiscard]] RECT DesktopPixels(const RECT& image_pixels) const noexcept;
     /// Share of the image height above the viewport and inside it, for a scroll indicator.
     [[nodiscard]] float top_fraction() const noexcept;
     [[nodiscard]] float visible_fraction() const noexcept;

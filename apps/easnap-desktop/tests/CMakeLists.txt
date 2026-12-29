@@ -704,6 +704,27 @@ target_link_libraries(test_scrollshot_layout PRIVATE easnap_project_options
 add_test(NAME scrollshot_layout_logic COMMAND test_scrollshot_layout)
 set_tests_properties(scrollshot_layout_logic PROPERTIES LABELS "unit;scrollshot;editor" TIMEOUT 30)
 
+# The editor's stroke, move and resize gestures: state without a window.
+add_executable(test_annotation_gesture
+    test_annotation_gesture.cpp
+    ../src/editor/annotation_gesture.cpp
+    ../src/editor/annotation_document.cpp
+    ../src/platform/bgra_image.cpp
+    ../src/platform/files.cpp
+    ../src/platform/graphics_device.cpp
+    ../src/platform/image_output.cpp
+    ../src/platform/screen_geometry.cpp
+    ../src/platform/system_info.cpp
+    ../src/platform/platform_utils.cpp)
+target_include_directories(test_annotation_gesture PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../src"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../resources")
+target_link_libraries(test_annotation_gesture PRIVATE easnap_project_options
+    d3d11 d2d1 dwrite dxgi windowscodecs
+    user32 gdi32 shlwapi advapi32 comctl32 shell32 ole32 uuid)
+add_test(NAME annotation_gesture_logic COMMAND test_annotation_gesture)
+set_tests_properties(annotation_gesture_logic PROPERTIES LABELS "unit;editor" TIMEOUT 30)
+
 # Where the tools island, the recording panel and the mode island go around
 # the frame: pure geometry over the production functions.
 add_executable(test_island_layout
@@ -893,20 +914,9 @@ add_executable(test_capture_workspace
     ../src/ui/icons.cpp
     ../src/ui/message_dialog.cpp
     ../src/ui/window_chrome.cpp
-    ../src/editor/screenshot_editor.cpp
     ../src/ui/image_export_outcome.cpp
-    ../src/editor/toolbar_item.cpp
-    ../src/editor/editor_toolbar.cpp
-    ../src/editor/editor_context_panel.cpp
-    ../src/editor/text_annotation_editor.cpp
-    ../src/editor/editor_export.cpp
-    ../src/editor/context_panel_layout.cpp
-    ../src/editor/annotation_document.cpp
-    ../src/editor/annotation_renderer.cpp
+    ${EASNAP_EDITOR_SOURCES}
     ../src/platform/image_export.cpp
-    ../src/editor/image_viewport.cpp
-    ../src/editor/redaction_renderer.cpp
-    ../src/editor/mosaic.cpp
     ../src/app/recording_workflow.cpp
     ../src/platform/bgra_image.cpp
     ../src/platform/files.cpp
@@ -971,20 +981,9 @@ add_executable(test_scrollshot_workspace
     ../src/ui/icons.cpp
     ../src/ui/message_dialog.cpp
     ../src/ui/window_chrome.cpp
-    ../src/editor/screenshot_editor.cpp
     ../src/ui/image_export_outcome.cpp
-    ../src/editor/toolbar_item.cpp
-    ../src/editor/editor_toolbar.cpp
-    ../src/editor/editor_context_panel.cpp
-    ../src/editor/text_annotation_editor.cpp
-    ../src/editor/editor_export.cpp
-    ../src/editor/context_panel_layout.cpp
-    ../src/editor/annotation_document.cpp
-    ../src/editor/annotation_renderer.cpp
+    ${EASNAP_EDITOR_SOURCES}
     ../src/platform/image_export.cpp
-    ../src/editor/image_viewport.cpp
-    ../src/editor/redaction_renderer.cpp
-    ../src/editor/mosaic.cpp
     ../src/platform/bgra_image.cpp
     ../src/platform/files.cpp
     ../src/platform/graphics_device.cpp
@@ -1031,20 +1030,9 @@ add_executable(test_text_fit
     ../src/ui/icons.cpp
     ../src/ui/message_dialog.cpp
     ../src/ui/window_chrome.cpp
-    ../src/editor/screenshot_editor.cpp
     ../src/ui/image_export_outcome.cpp
-    ../src/editor/toolbar_item.cpp
-    ../src/editor/editor_toolbar.cpp
-    ../src/editor/editor_context_panel.cpp
-    ../src/editor/text_annotation_editor.cpp
-    ../src/editor/editor_export.cpp
-    ../src/editor/context_panel_layout.cpp
-    ../src/editor/annotation_document.cpp
-    ../src/editor/annotation_renderer.cpp
+    ${EASNAP_EDITOR_SOURCES}
     ../src/platform/image_export.cpp
-    ../src/editor/image_viewport.cpp
-    ../src/editor/redaction_renderer.cpp
-    ../src/editor/mosaic.cpp
     ../src/app/recording_workflow.cpp
     ../src/ui/settings_dialog.cpp
     ../src/ui/trim_window.cpp
@@ -1079,6 +1067,10 @@ set_tests_properties(text_fits_in_every_language PROPERTIES
 # change (docs/testing.md). It opens windows and is deliberately not registered.
 add_executable(ui_gallery
     ui_gallery.cpp
+    ../src/ui/about_dialog.cpp
+    ../src/ui/pinned_images.cpp
+    ../src/ui/pin_layout.cpp
+    ../src/ui/tray_menu.cpp
     ../src/ui/capture_workspace.cpp
     ../src/ui/overlay.cpp
     ../src/ui/island_layout.cpp
@@ -1092,20 +1084,9 @@ add_executable(ui_gallery
     ../src/ui/icons.cpp
     ../src/ui/message_dialog.cpp
     ../src/ui/window_chrome.cpp
-    ../src/editor/screenshot_editor.cpp
     ../src/ui/image_export_outcome.cpp
-    ../src/editor/toolbar_item.cpp
-    ../src/editor/editor_toolbar.cpp
-    ../src/editor/editor_context_panel.cpp
-    ../src/editor/text_annotation_editor.cpp
-    ../src/editor/editor_export.cpp
-    ../src/editor/context_panel_layout.cpp
-    ../src/editor/annotation_document.cpp
-    ../src/editor/annotation_renderer.cpp
+    ${EASNAP_EDITOR_SOURCES}
     ../src/platform/image_export.cpp
-    ../src/editor/image_viewport.cpp
-    ../src/editor/redaction_renderer.cpp
-    ../src/editor/mosaic.cpp
     ../src/app/recording_workflow.cpp
     ../src/ui/settings_dialog.cpp
     ../src/ui/trim_window.cpp
@@ -1146,20 +1127,9 @@ add_executable(test_data_safety
     ../src/ui/icons.cpp
     ../src/ui/message_dialog.cpp
     ../src/ui/window_chrome.cpp
-    ../src/editor/screenshot_editor.cpp
     ../src/ui/image_export_outcome.cpp
-    ../src/editor/toolbar_item.cpp
-    ../src/editor/editor_toolbar.cpp
-    ../src/editor/editor_context_panel.cpp
-    ../src/editor/text_annotation_editor.cpp
-    ../src/editor/editor_export.cpp
-    ../src/editor/context_panel_layout.cpp
-    ../src/editor/annotation_document.cpp
-    ../src/editor/annotation_renderer.cpp
+    ${EASNAP_EDITOR_SOURCES}
     ../src/platform/image_export.cpp
-    ../src/editor/image_viewport.cpp
-    ../src/editor/redaction_renderer.cpp
-    ../src/editor/mosaic.cpp
     ../src/ui/settings_dialog.cpp
     ../src/app/app_settings.cpp
     ../src/app/recording_workflow.cpp
@@ -1263,20 +1233,9 @@ set_tests_properties(scrollshot_realistic_desktop PROPERTIES
 add_executable(test_island_capture
     test_island_capture.cpp
     ../src/capture/capture_provider.cpp
-    ../src/editor/screenshot_editor.cpp
     ../src/ui/image_export_outcome.cpp
-    ../src/editor/toolbar_item.cpp
-    ../src/editor/editor_toolbar.cpp
-    ../src/editor/editor_context_panel.cpp
-    ../src/editor/text_annotation_editor.cpp
-    ../src/editor/editor_export.cpp
-    ../src/editor/context_panel_layout.cpp
-    ../src/editor/annotation_document.cpp
-    ../src/editor/annotation_renderer.cpp
+    ${EASNAP_EDITOR_SOURCES}
     ../src/platform/image_export.cpp
-    ../src/editor/image_viewport.cpp
-    ../src/editor/redaction_renderer.cpp
-    ../src/editor/mosaic.cpp
     ../src/ui/capture_workspace.cpp
     ../src/ui/island_layout.cpp
     ../src/ui/recording_controls.cpp
@@ -1328,20 +1287,9 @@ add_executable(test_native_ui
     ../src/ui/trim_window.cpp
     ../src/ui/trim_layout.cpp
     ../src/ui/timeline_accessibility.cpp
-    ../src/editor/screenshot_editor.cpp
     ../src/ui/image_export_outcome.cpp
-    ../src/editor/toolbar_item.cpp
-    ../src/editor/editor_toolbar.cpp
-    ../src/editor/editor_context_panel.cpp
-    ../src/editor/text_annotation_editor.cpp
-    ../src/editor/editor_export.cpp
-    ../src/editor/context_panel_layout.cpp
-    ../src/editor/annotation_document.cpp
-    ../src/editor/annotation_renderer.cpp
+    ${EASNAP_EDITOR_SOURCES}
     ../src/platform/image_export.cpp
-    ../src/editor/image_viewport.cpp
-    ../src/editor/redaction_renderer.cpp
-    ../src/editor/mosaic.cpp
     ../src/media/preview_process.cpp
     ../src/media/preview_transport.cpp
     ../src/media/media_foundation_writer.cpp

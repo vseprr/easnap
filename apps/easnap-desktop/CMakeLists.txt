@@ -42,6 +42,43 @@ set(EASNAP_CONTROL_SOURCES
     src/ui/tooltip.cpp)
 list(TRANSFORM EASNAP_CONTROL_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 
+# The screenshot editor, compiled by the application and by every test that
+# opens it. A source list for the same reason.
+set(EASNAP_EDITOR_SOURCES
+    src/editor/annotation_document.h
+    src/editor/annotation_document.cpp
+    src/editor/annotation_gesture.h
+    src/editor/annotation_gesture.cpp
+    src/editor/annotation_renderer.h
+    src/editor/annotation_renderer.cpp
+    src/editor/annotation_tools.h
+    src/editor/annotation_palette.h
+    src/editor/screenshot_editor.h
+    src/editor/screenshot_editor.cpp
+    src/editor/screenshot_editor_input.cpp
+    src/editor/toolbar_item.h
+    src/editor/toolbar_item.cpp
+    src/editor/editor_toolbar.h
+    src/editor/editor_toolbar.cpp
+    src/editor/editor_context_panel.h
+    src/editor/editor_context_panel.cpp
+    src/editor/text_annotation_editor.h
+    src/editor/text_annotation_editor.cpp
+    src/editor/key_commands.h
+    src/editor/editor_export.h
+    src/editor/editor_export.cpp
+    src/editor/context_panel_layout.h
+    src/editor/context_panel_layout.cpp
+    src/editor/image_painter.h
+    src/editor/image_painter.cpp
+    src/editor/image_viewport.h
+    src/editor/image_viewport.cpp
+    src/editor/redaction_renderer.h
+    src/editor/redaction_renderer.cpp
+    src/editor/mosaic.h
+    src/editor/mosaic.cpp)
+list(TRANSFORM EASNAP_EDITOR_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+
 set(EASNAP_SOURCES
     src/main.cpp
     src/app/session_transitions.h
@@ -120,33 +157,7 @@ set(EASNAP_SOURCES
     src/ui/trim_layout.cpp
     src/ui/region_selector.h
     src/ui/region_selector.cpp
-    src/editor/annotation_document.h
-    src/editor/annotation_document.cpp
-    src/editor/annotation_renderer.h
-    src/editor/annotation_renderer.cpp
-    src/editor/annotation_tools.h
-    src/editor/annotation_palette.h
-    src/editor/screenshot_editor.h
-    src/editor/screenshot_editor.cpp
-    src/editor/toolbar_item.h
-    src/editor/toolbar_item.cpp
-    src/editor/editor_toolbar.h
-    src/editor/editor_toolbar.cpp
-    src/editor/editor_context_panel.h
-    src/editor/editor_context_panel.cpp
-    src/editor/text_annotation_editor.h
-    src/editor/text_annotation_editor.cpp
-    src/editor/key_commands.h
-    src/editor/editor_export.h
-    src/editor/editor_export.cpp
-    src/editor/context_panel_layout.h
-    src/editor/context_panel_layout.cpp
-    src/editor/image_viewport.h
-    src/editor/image_viewport.cpp
-    src/editor/redaction_renderer.h
-    src/editor/redaction_renderer.cpp
-    src/editor/mosaic.h
-    src/editor/mosaic.cpp
+    ${EASNAP_EDITOR_SOURCES}
     src/capture/capture_provider.h
     src/capture/capture_provider.cpp
     src/capture/recording_capture_worker.h

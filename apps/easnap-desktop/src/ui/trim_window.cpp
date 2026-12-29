@@ -33,8 +33,20 @@ namespace {
 constexpr wchar_t kWindowClassName[] = L"EasnapTrimWindow";
 constexpr wchar_t kTimelineClassName[] = L"EasnapTrimTimeline";
 constexpr wchar_t kVideoClassName[] = L"EasnapTrimVideo";
-static_assert(kTrimChromeHeightDip == kWindowChromeHeight);
 constexpr UINT kStatusTimerIntervalMs = 100;
+
+// Timeline metrics in device-independent pixels.
+constexpr int kTrackInset = 18;       // Timeline edge to the ends of the track.
+constexpr int kTrackRadius = 7;       // Half the height of the track.
+constexpr int kHandleHalfWidth = 5;   // Of a trim handle, and its corner radius.
+constexpr int kHandleHalfHeight = 14;
+constexpr int kHandleReach = 12;      // Pointer distance that still takes a handle.
+constexpr int kNeedleTop = 15;        // Above the centre of the track; the head sits there.
+constexpr int kNeedleHeadRadius = 3;
+constexpr int kNeedleWidth = 2;
+constexpr int kNeedleEdgeWidth = 5;   // The neutral edge below the needle.
+constexpr int kMarkerLabelReach = 18; // Half the width of the In and Out labels.
+constexpr int kStatusAllowance = 4;   // Height of the message beyond its text.
 
 /// The trim window's buttons, indexes into kTrimButtons, in creation order.
 enum TrimButton : size_t {
@@ -65,10 +77,6 @@ constexpr DWORD kWindowStyle = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
 // Commit this window's descendant painting together during native resizing.
 // Every paint/GetDC path releases its DC promptly; no CS_OWNDC class is used.
 constexpr DWORD kWindowExStyle = WS_EX_CONTROLPARENT | WS_EX_COMPOSITED;
-
-int ScaleDip(int value, float scale) noexcept {
-    return (std::max)(1, static_cast<int>(std::lround(value * scale)));
-}
 
 void SetControlFont(HWND control, HFONT font) {
     if (control != nullptr && font != nullptr) {
@@ -435,8 +443,8 @@ LRESULT TrimWindow::HandleMessage(HWND hwnd, UINT message, WPARAM wparam,
             const int padding = ::GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
             const int frame_x = ::GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + padding;
             const int frame_y = ::GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + padding;
-            limits->ptMinTrackSize.x = std::min(ScaleDip(kTrimMinClientWidthDip, scale_) + 2 * frame_x, static_cast<int>(platform::RectWidth(monitor.work_area)));
-            limits->ptMinTrackSize.y = std::min(ScaleDip(kTrimMinClientHeightDip, scale_) + frame_y, static_cast<int>(platform::RectHeight(monitor.work_area)));
+            limits->ptMinTrackSize.x = std::min(theme::ScaledInt(kTrimMinClientWidthDip, scale_) + 2 * frame_x, static_cast<int>(platform::RectWidth(monitor.work_area)));
+            limits->ptMinTrackSize.y = std::min(theme::ScaledInt(kTrimMinClientHeightDip, scale_) + frame_y, static_cast<int>(platform::RectHeight(monitor.work_area)));
             return 0;
         }
         case WM_PAINT: PaintNativePanel(hwnd, scale_); return 0;
@@ -578,7 +586,7 @@ LRESULT TrimWindow::OnTimelinePointerDown(HWND hwnd, LPARAM lparam) {
     const int out_x = left + static_cast<int>(
                                  range_.TimelineOffsetFromTime(range_.out(),
                                                                static_cast<uint32_t>(width)));
-    const int tolerance = ScaleDip(12, scale_);
+    const int tolerance = theme::ScaledInt(kHandleReach, scale_);
     if (std::abs(x - in_x) <= tolerance &&
         std::abs(x - in_x) <= std::abs(x - out_x)) {
         timeline_drag_ = TimelineDrag::In;
@@ -775,7 +783,7 @@ void TrimWindow::LayoutControls(int client_width, int client_height) {
     }
     const bool show_progress = exporting_ && (cancelling_ || ::GetTickCount64() >= export_indicator_due_ms_);
     const bool show_status = !status_message_.empty() && (!exporting_ || status_error_);
-    const int content_width = std::max(1, client_width - 2 * ScaleDip(12, scale_));
+    const int content_width = std::max(1, client_width - 2 * theme::ScaledInt(kTrimMarginDip, scale_));
     int message_height = 0;
     HDC dc = ::CreateCompatibleDC(nullptr);
     const auto previous = dc && ui_font_ ? ::SelectObject(dc, ui_font_) : nullptr;
@@ -787,14 +795,14 @@ void TrimWindow::LayoutControls(int client_width, int client_height) {
     if (show_status && status_) {
         const auto margins = ::SendMessageW(status_, EM_GETMARGINS, 0, 0);
         status_width -= LOWORD(margins) + HIWORD(margins);
-        message_height = measure(status_message_, status_width, DT_EDITCONTROL) + ScaleDip(4, scale_);
+        message_height = measure(status_message_, status_width, DT_EDITCONTROL) + theme::ScaledInt(kStatusAllowance, scale_);
     }
     auto layout = CalculateTrimWindowLayout(client_width, client_height, scale_, message_height, show_progress, text);
     const bool scroll_status = show_status && message_height > layout.status.height;
     if (scroll_status) {
         // Wrapping changes when a scrollbar is needed. Re-measure with its
         // actual width, while the central layout retains the same row budget.
-        message_height = measure(status_message_, status_width - ::GetSystemMetricsForDpi(SM_CXVSCROLL, static_cast<UINT>(std::lround(scale_ * 96))), DT_EDITCONTROL) + ScaleDip(4, scale_);
+        message_height = measure(status_message_, status_width - ::GetSystemMetricsForDpi(SM_CXVSCROLL, static_cast<UINT>(std::lround(scale_ * 96))), DT_EDITCONTROL) + theme::ScaledInt(kStatusAllowance, scale_);
         layout = CalculateTrimWindowLayout(client_width, client_height, scale_, message_height, show_progress, text);
     }
     if (dc) {
@@ -964,8 +972,8 @@ void TrimWindow::UpdateLabels() {
             if (previous) { ::SelectObject(dc, previous); }
             ::DeleteDC(dc);
         }
-        if (std::max(ScaleDip(22, scale_), text.time_height) != layout_.time_label.height ||
-            std::max(ScaleDip(22, scale_), text.range_height) != layout_.range_label.height) {
+        if (std::max(theme::ScaledInt(kTrimReadoutHeightDip, scale_), text.time_height) != layout_.time_label.height ||
+            std::max(theme::ScaledInt(kTrimReadoutHeightDip, scale_), text.range_height) != layout_.range_label.height) {
             UpdateStatusLayout();
         }
     }
@@ -1175,9 +1183,9 @@ void TrimWindow::PaintTimeline(HWND hwnd, HDC print_dc) {
     const int left = TimelineTrackLeft(hwnd);
     const int width = TimelineTrackWidth(hwnd);
     const int center = layout_.timeline_track_center;
-    const int track_half = ScaleDip(7, scale_);
+    const int track_half = theme::ScaledInt(kTrackRadius, scale_);
     RECT track{left, center - track_half, left + width, center + track_half};
-    theme::DrawMaterial(dc, track, 7, scale_, theme::Current().timeline_track, -1);
+    theme::DrawMaterial(dc, track, kTrackRadius, scale_, theme::Current().timeline_track, -1);
 
     if (range_.valid() && width > 0) {
         const int in_x = left + static_cast<int>(range_.TimelineOffsetFromTime(
@@ -1188,46 +1196,46 @@ void TrimWindow::PaintTimeline(HWND hwnd, HDC print_dc) {
             left + static_cast<int>(range_.TimelineOffsetFromTime(
                        range_.current(), static_cast<uint32_t>(width)));
         RECT selected{in_x, track.top, (std::max)(in_x + 1, out_x), track.bottom};
-        theme::FillRounded(dc, selected, ScaleDip(7, scale_), theme::Current().timeline_selection);
-        const int handle_half = ScaleDip(5, scale_);
-        const int handle_height = ScaleDip(14, scale_);
+        theme::FillRounded(dc, selected, theme::ScaledInt(kTrackRadius, scale_), theme::Current().timeline_selection);
+        const int handle_half = theme::ScaledInt(kHandleHalfWidth, scale_);
+        const int handle_height = theme::ScaledInt(kHandleHalfHeight, scale_);
         RECT in_handle{in_x - handle_half, center - handle_height,
                        in_x + handle_half, center + handle_height};
         RECT out_handle{out_x - handle_half, center - handle_height,
                         out_x + handle_half, center + handle_height};
         const bool focused = ::GetFocus() == hwnd && !(::SendMessageW(hwnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS);
-        theme::DrawMaterial(dc, in_handle, 5, scale_, theme::Current().raised, focused && timeline_focus_ == 0 ? 1.35f : 1.0f);
-        theme::DrawMaterial(dc, out_handle, 5, scale_, theme::Current().raised, focused && timeline_focus_ == 2 ? 1.35f : 1.0f);
+        theme::DrawMaterial(dc, in_handle, kHandleHalfWidth, scale_, theme::Current().raised, focused && timeline_focus_ == 0 ? 1.35f : 1.0f);
+        theme::DrawMaterial(dc, out_handle, kHandleHalfWidth, scale_, theme::Current().raised, focused && timeline_focus_ == 2 ? 1.35f : 1.0f);
         const auto& palette = theme::Current();
-        const LONG marker_top = center - ScaleDip(15, scale_);
-        const LONG marker_bottom = center + ScaleDip(14, scale_);
+        const LONG marker_top = center - theme::ScaledInt(kNeedleTop, scale_);
+        const LONG marker_bottom = center + theme::ScaledInt(kHandleHalfHeight, scale_);
         // A rounded needle and a small coral head replace the square cutout
         // and diamond. Keep a neutral edge where the needle crosses the range.
         theme::DrawSolidLine(dc, {current_x, marker_top}, {current_x, marker_bottom},
-                             palette.panel, ScaleDip(5, scale_));
+                             palette.panel, theme::ScaledInt(kNeedleEdgeWidth, scale_));
         theme::DrawSolidLine(dc, {current_x, marker_top}, {current_x, marker_bottom},
-                             palette.playhead, ScaleDip(2, scale_));
+                             palette.playhead, theme::ScaledInt(kNeedleWidth, scale_));
         if (!palette.high_contrast) {
             // The halo stays above the track: it cannot wash out the range or
             // the two trim handles. It is static, including reduced-motion mode.
             for (int radius = 6; radius >= 4; --radius) {
                 const float amount = (7 - radius) * 0.08f;
                 const COLORREF glow = theme::Mix(palette.panel, palette.accent, amount);
-                const int extent = ScaleDip(radius, scale_);
+                const int extent = theme::ScaledInt(radius, scale_);
                 theme::FillRounded(dc, {current_x - extent, marker_top - extent, current_x + extent, marker_top + extent}, extent, glow);
             }
         }
-        const int head = ScaleDip(3, scale_);
+        const int head = theme::ScaledInt(kNeedleHeadRadius, scale_);
         theme::FillRoundedBordered(dc, {current_x - head, marker_top - head, current_x + head, marker_top + head}, head,
                                    palette.high_contrast ? palette.playhead : palette.accent,
-                                   palette.playhead, ScaleDip(1, scale_));
+                                   palette.playhead, theme::ScaledInt(1, scale_));
         ::SetBkMode(dc, TRANSPARENT);
         ::SetTextColor(dc, theme::Current().text);
         const auto previous_font = ui_font_ ? ::SelectObject(dc, ui_font_) : nullptr;
-        RECT in_text{in_x - ScaleDip(18, scale_), 0,
-                     in_x + ScaleDip(18, scale_), layout_.timeline_label_height};
-        RECT out_text{out_x - ScaleDip(18, scale_), 0,
-                      out_x + ScaleDip(18, scale_), layout_.timeline_label_height};
+        RECT in_text{in_x - theme::ScaledInt(kMarkerLabelReach, scale_), 0,
+                     in_x + theme::ScaledInt(kMarkerLabelReach, scale_), layout_.timeline_label_height};
+        RECT out_text{out_x - theme::ScaledInt(kMarkerLabelReach, scale_), 0,
+                      out_x + theme::ScaledInt(kMarkerLabelReach, scale_), layout_.timeline_label_height};
         ::DrawTextW(dc, strings::Get(IDS_TRIM_MARKER_IN), -1, &in_text, DT_CENTER | DT_BOTTOM | DT_SINGLELINE);
         ::DrawTextW(dc, strings::Get(IDS_TRIM_MARKER_OUT), -1, &out_text, DT_CENTER | DT_BOTTOM | DT_SINGLELINE);
         if (previous_font) { ::SelectObject(dc, previous_font); }
@@ -1235,7 +1243,7 @@ void TrimWindow::PaintTimeline(HWND hwnd, HDC print_dc) {
     if (timeline_focus_ == 1 && ::GetFocus() == hwnd && !(::SendMessageW(hwnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS) && range_.valid()) {
         RECT thumb = AccessibleTimeline().values[timeline_focus_].bounds;
         ::MapWindowPoints(nullptr, hwnd, reinterpret_cast<POINT*>(&thumb), 2);
-        theme::DrawSolidLine(dc, {thumb.left, thumb.bottom}, {thumb.right, thumb.bottom}, theme::Current().text, ScaleDip(1, scale_));
+        theme::DrawSolidLine(dc, {thumb.left, thumb.bottom}, {thumb.right, thumb.bottom}, theme::Current().text, theme::ScaledInt(1, scale_));
     }
     if (previous_bitmap) {
         ::BitBlt(destination, 0, 0, client.right, client.bottom, buffer, 0, 0, SRCCOPY);
@@ -1291,7 +1299,7 @@ void TrimWindow::UpdateTimelineFromPoint(int x, TimelineDrag drag) {
 }
 
 int TrimWindow::TimelineTrackLeft(HWND) const noexcept {
-    return ScaleDip(18, scale_);
+    return theme::ScaledInt(kTrackInset, scale_);
 }
 
 int TrimWindow::TimelineTrackWidth(HWND hwnd) const noexcept {
@@ -1300,7 +1308,7 @@ int TrimWindow::TimelineTrackWidth(HWND hwnd) const noexcept {
         return 1;
     }
     return (std::max)(1, static_cast<int>(platform::RectWidth(client)) -
-                             ScaleDip(36, scale_));
+                             theme::ScaledInt(2 * kTrackInset, scale_));
 }
 
 }  // namespace easnap::ui
@@ -1319,7 +1327,7 @@ AccessibleTimelineSnapshot TrimWindow::AccessibleTimeline() const {
     const media::MediaTime values[]{range_.in(), range_.current(), range_.out()};
     for (int i = 0; i != 3; ++i) {
         const int x = left + static_cast<int>(range_.TimelineOffsetFromTime(values[i], static_cast<uint32_t>(width)));
-        RECT bounds{x - ScaleDip(12, scale_), 0, x + ScaleDip(12, scale_), client.bottom};
+        RECT bounds{x - theme::ScaledInt(kHandleReach, scale_), 0, x + theme::ScaledInt(kHandleReach, scale_), client.bottom};
         ::MapWindowPoints(timeline_, nullptr, reinterpret_cast<POINT*>(&bounds), 2);
         result.values[i] = {seconds(values[i]), i == 2 ? seconds(range_.in() + media::MediaTime{1}) : 0,
                             i == 0 ? seconds(range_.out() - media::MediaTime{1}) : seconds(range_.source_duration()), bounds};

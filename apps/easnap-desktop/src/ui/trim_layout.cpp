@@ -4,13 +4,19 @@
 #include <array>
 #include <cmath>
 
+#include "ui/ui_theme.h"
+
 namespace easnap::ui {
 namespace {
 
-int ScaleDip(int value, float scale) noexcept {
-    return (std::max)(1, static_cast<int>(std::lround(
-                             value * (std::max)(0.25f, scale))));
-}
+constexpr int kGap = 6;             // Between controls and between rows.
+constexpr int kProgressHeight = 28;
+constexpr int kLeastVideoHeight = 24;
+/// The playhead reaches this far above and below the centre of the track.
+constexpr int kPlayheadReach = 23;
+/// Text starts and ends where the faces of the buttons do.
+constexpr int kTextInset = static_cast<int>(theme::kButtonFaceInset);
+constexpr int kInitialWidth = 560;  // Of a window whose video is narrower.
 
 bool Contained(const TrimLayoutRect& rect, int width, int height) noexcept {
     return rect.x >= 0 && rect.y >= 0 && rect.width >= 0 && rect.height >= 0 &&
@@ -31,35 +37,34 @@ TrimWindowLayout CalculateTrimWindowLayout(int client_width, int client_height,
     // Keep the real DPI and both button rows. The window enforces the minimum
     // usable size; containment also handles transient smaller WM_SIZE values.
     const float scale = std::max(0.25f, dpi_scale);
-    const auto dip = [scale](int value) { return ScaleDip(value, scale); };
-    const int margin = dip(12);
-    const int gap = dip(6);
+    const auto dip = [scale](int value) { return theme::ScaledInt(value, scale); };
+    const int margin = dip(kTrimMarginDip);
+    const int gap = dip(kGap);
     const int width = std::max(0, client_width - 2 * margin);
-    const int height = dip(40);
+    const int height = dip(theme::kButtonHeight);
     const int line_height = text.line_height > 0 ? text.line_height : dip(16);
-    const int time_height = std::max(dip(22), text.time_height);
-    const int range_height = std::max(dip(22), text.range_height);
-    // The playhead reaches 23 DIP above the track. Keep its entire extent
-    // below a real font-height band, independently of the shorter handles.
+    const int time_height = std::max(dip(kTrimReadoutHeightDip), text.time_height);
+    const int range_height = std::max(dip(kTrimReadoutHeightDip), text.range_height);
+    // Keep the playhead's entire extent below a real font-height band,
+    // independently of the shorter handles.
     layout.timeline_label_height = line_height;
-    layout.timeline_track_center = line_height + dip(2) + dip(23);
-    const int timeline_height = layout.timeline_track_center + dip(23);
-    const int video_top = dip(kTrimChromeHeightDip);
+    layout.timeline_track_center = line_height + dip(2) + dip(kPlayheadReach);
+    const int timeline_height = layout.timeline_track_center + dip(kPlayheadReach);
+    const int video_top = dip(theme::kCaptionHeight);
     const int cell = std::max(0, (width - 2 * gap) / 3);
     const int bottom = std::max(0, client_height - margin - height);
     layout.save_or_cancel = {margin, bottom, cell, height};
     layout.copy = {margin + cell + gap, bottom, cell, height};
     layout.discard = {margin + 2 * (cell + gap), bottom, cell, height};
     int y = bottom - gap;
-    const int progress_height = show_progress ? dip(28) : 0;
+    const int progress_height = show_progress ? dip(kProgressHeight) : 0;
     y -= progress_height;
-    // Text starts and ends where the faces of the buttons do.
-    const int text_x = margin + dip(6), text_width = std::max(0, width - 2 * dip(6));
+    const int text_x = margin + dip(kTextInset), text_width = std::max(0, width - 2 * dip(kTextInset));
     layout.progress = {margin, y, width, progress_height};
     if (progress_height) { y -= gap; }
     // Status may scroll when it cannot fit. Budget against every actual row,
     // including progress and measured readouts, rather than a fixed estimate.
-    const int fixed_above_status = video_top + dip(24) + gap + timeline_height +
+    const int fixed_above_status = video_top + dip(kLeastVideoHeight) + gap + timeline_height +
                                    gap + time_height + range_height + gap + height + gap;
     const int message_height = std::clamp(status_height, 0, std::max(0, y - fixed_above_status));
     y -= message_height;
@@ -101,11 +106,11 @@ TrimLayoutRect FitTrimVideo(TrimLayoutRect area, int source_width, int source_he
 }
 
 TrimLayoutRect InitialTrimWindowSize(int work_width, int work_height, float dpi_scale, int source_width, int source_height) noexcept {
-    const auto dip = [dpi_scale](int value) { return ScaleDip(value, std::max(.25f, dpi_scale)); };
+    const auto dip = [dpi_scale](int value) { return theme::ScaledInt(value, std::max(.25f, dpi_scale)); };
     const int max_width = std::max(1, work_width * 9 / 10), max_height = std::max(1, work_height * 9 / 10);
     const auto layout = CalculateTrimWindowLayout(max_width, max_height, dpi_scale);
     const auto fitted = FitTrimVideo(layout.video, source_width, source_height);
-    const int width = std::min(max_width, std::max(dip(560), fitted.width));
+    const int width = std::min(max_width, std::max(dip(kInitialWidth), fitted.width));
     // Recalculate with the usable UI width before deciding the final height.
     const auto chosen = CalculateTrimWindowLayout(width, max_height, dpi_scale);
     const auto picture = FitTrimVideo(chosen.video, source_width, source_height);

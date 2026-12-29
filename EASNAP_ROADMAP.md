@@ -31,6 +31,7 @@ release and its notes are listed in the [documentation index](docs/README.md).
 | v1.3.2 | Published 2026-11-18: the structure refactor as a maintenance release, no visible change; [notes](docs/releases/v1.3.2.md) |
 | Structure refactor | Merged (PR #27): layer order checked, one message table and one identifier header, platform and editor split into units, one table row per button, theme-owned shared values, window class helper, shorter audio and media thread functions ([ADR-043](docs/decisions/ADR-043-structure-for-cheap-changes.md), [project status](docs/project-status.md#structure-refactor-branch-refactorstructure)) |
 | v1.4 | Published 2026-12-29: the visual polish, icon set, alignment and motion ([ADR-044](docs/decisions/ADR-044-icon-set-and-frame-paced-motion.md)); [notes](docs/releases/v1.4.0.md) |
+| Remaining corrections | On `fix/remaining-corrections`, not merged: crash reports on processors with AMX, the editor split, named layout measures, more review pictures, one unstable test corrected ([project status](docs/project-status.md#remaining-corrections-branch-fixremaining-corrections)) |
 | OCR | Planned after v1; not implemented and no date committed |
 
 ## Next bounded slices
@@ -44,7 +45,7 @@ Open; the owner will set the order (details in
    input as `KNOWN_WEAKNESS`
    ([ADR-041](docs/decisions/ADR-041-scrollshot-realistic-test-application.md#validation)).
 2. The remaining editor costs (first spotlight frame, blur closure).
-3. The files still large after the structure refactor.
+3. The file still large after the structure refactor, `app/session_state.cpp`.
 4. Notifications turned off in winlab's guest provisioning.
 
 Then the deferred candidates under [other deferred work](#other-deferred-work),

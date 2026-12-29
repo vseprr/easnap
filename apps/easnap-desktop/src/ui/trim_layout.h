@@ -5,7 +5,8 @@ namespace easnap::ui {
 
 inline constexpr int kTrimMinClientWidthDip = 512;
 inline constexpr int kTrimMinClientHeightDip = 400;
-inline constexpr int kTrimChromeHeightDip = 40;
+inline constexpr int kTrimMarginDip = 12;        // Window edge to the controls.
+inline constexpr int kTrimReadoutHeightDip = 22;  // Least height of the time and range readouts.
 
 struct TrimLayoutRect final {
     int x{0};

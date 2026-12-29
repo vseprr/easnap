@@ -29,8 +29,20 @@ namespace {
 constexpr wchar_t kPanelClassName[] = L"EasnapRecordingControls";
 constexpr wchar_t kBoundaryClassName[] = L"EasnapRecordingBoundary";
 constexpr UINT kStatusTimerIntervalMs = 250;
-constexpr int kPanelWidthDip = 390;
-constexpr int kActivePanelWidthDip = 310;
+
+// Metrics in device-independent pixels.
+constexpr int kPanelWidth = 390;
+constexpr int kActivePanelWidth = 310;
+constexpr int kNarrowPanelWidth = 340;  // Below this, the options take one column.
+constexpr int kPanelInset = 16;         // Panel edge to the buttons.
+/// Text starts where the button faces do.
+constexpr int kPanelTextInset = kPanelInset + static_cast<int>(theme::kButtonFaceInset);
+constexpr int kOptionRow = 48;      // From one row of buttons to the next.
+constexpr int kCancelWidth = 92;
+constexpr int kStopWidth = 80;      // What the English caption needs.
+constexpr int kActiveRowTop = 10;   // The one row shown while recording.
+constexpr int kStatusInset = 36;    // Panel edge to the text shown while saving.
+constexpr int kBoundaryThickness = 3;
 
 constexpr DWORD kPanelStyle = WS_POPUP | WS_CLIPCHILDREN;
 
@@ -68,10 +80,6 @@ constexpr std::array<StyledButtonRow, kRecordingButtonCount> kRecordingButtons{{
     {kRecordingStop, WS_TABSTOP | BS_PUSHBUTTON, IDS_SESSION_RECORD_STOP, {Icon::Stop, ButtonRole::Destructive}},
 }};
 constexpr DWORD kPanelExStyle = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_CONTROLPARENT;
-
-[[nodiscard]] int ScaleDip(int value, float scale) noexcept {
-    return (std::max)(1, static_cast<int>(std::lround(static_cast<float>(value) * scale)));
-}
 
 [[nodiscard]] LONG ClampCoordinate(LONG value, LONG minimum, LONG maximum) noexcept {
     if (maximum < minimum) {
@@ -316,24 +324,24 @@ public:
         RECT available = monitor.work_area;
         if (owner_.workspace_hosted_) {
             available.top = (std::max)(available.top,
-                                       monitor.bounds.top + theme::Scaled(theme::kPaletteButtonHeight + 2 * theme::kPalettePadding, scale));
+                                       monitor.bounds.top + theme::Scaled(theme::kModeIslandHeight, scale));
         }
         const bool configuring = owner_.state_ == app::SessionState::RecordingConfiguring;
         const bool active = owner_.state_ == app::SessionState::RecordingActive ||
                             owner_.state_ == app::SessionState::RecordingPaused;
-        // "Stop" fits 80 DIP. A longer caption in another language widens the
+        // "Stop" fits kStopWidth. A longer caption in another language widens the
         // button, and the island with it, instead of being cut.
-        const int stop_extra = active ? std::max(0, StopButtonWidthDip(scale) - 80) : 0;
-        const int desired_width = ScaleDip((active ? kActivePanelWidthDip : kPanelWidthDip) + stop_extra, scale);
+        const int stop_extra = active ? std::max(0, StopButtonWidthDip(scale) - kStopWidth) : 0;
+        const int desired_width = theme::ScaledInt((active ? kActivePanelWidth : kPanelWidth) + stop_extra, scale);
         const int client_width = std::min(desired_width, static_cast<int>(available.right - available.left));
-        const bool narrow = client_width < ScaleDip(340, scale);
+        const bool narrow = client_width < theme::ScaledInt(kNarrowPanelWidth, scale);
         const int client_height_dip = configuring ? (narrow ? 308 : 268) + (error_.empty() ? 0 : 60) : 60;
-        const int client_height = ScaleDip(client_height_dip, scale);
+        const int client_height = theme::ScaledInt(client_height_dip, scale);
         RECT outer{0, 0, client_width, client_height};
         AdjustPanelRect(outer, monitor.dpi);
         const int outer_width = static_cast<int>(outer.right - outer.left);
         const int outer_height = static_cast<int>(outer.bottom - outer.top);
-        const LONG margin = ScaleDip(theme::kIslandMargin, scale);
+        const LONG margin = theme::ScaledInt(theme::kIslandMargin, scale);
 
         LONG x = have_current_rect ? current_rect.left : owner_.region_.left;
         LONG y = have_current_rect ? current_rect.top : owner_.region_.top;
@@ -403,10 +411,10 @@ public:
         const platform::MonitorInfo monitor = platform::MonitorForRect(owner_.region_);
         RECT available = monitor.work_area;
         available.top = (std::max)(available.top, monitor.bounds.top +
-                                                      theme::Scaled(theme::kPaletteButtonHeight + 2 * theme::kPalettePadding, monitor.scale()));
+                                                      theme::Scaled(theme::kModeIslandHeight, monitor.scale()));
         const RECT placed = PlaceIslandForFrame(
                                 owner_.region_, monitor.bounds, available,
-                                SIZE{platform::RectWidth(current), platform::RectHeight(current)}, ScaleDip(theme::kIslandMargin, monitor.scale()), RECT{})
+                                SIZE{platform::RectWidth(current), platform::RectHeight(current)}, theme::ScaledInt(theme::kIslandMargin, monitor.scale()), RECT{})
                                 .rect;
         if (placed.left != current.left || placed.top != current.top) {
             ::SetWindowPos(panel_, nullptr, placed.left, placed.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -550,7 +558,7 @@ private:
                     const auto monitor = platform::MonitorForRect(*proposed);
                     RECT available = monitor.work_area;
                     available.top = std::max(available.top, monitor.bounds.top +
-                                                                theme::Scaled(theme::kPaletteButtonHeight + 2 * theme::kPalettePadding, monitor.scale()));
+                                                                theme::Scaled(theme::kModeIslandHeight, monitor.scale()));
                     *proposed = platform::ClampRectToBounds(*proposed, available);
                     return TRUE;
                 }
@@ -747,41 +755,39 @@ private:
                       : (microphone ? media::AudioSource::Microphone : media::AudioSource::None);
     }
 
-    /// At least the 80 DIP the English caption needs.
+    /// At least kStopWidth.
     [[nodiscard]] int StopButtonWidthDip(float scale) const {
-        return std::max(80, static_cast<int>(std::ceil(static_cast<float>(ButtonContentWidth(stop_)) / scale)));
+        return std::max(kStopWidth, static_cast<int>(std::ceil(static_cast<float>(ButtonContentWidth(stop_)) / scale)));
     }
 
     void LayoutPanelControls(float scale, int client_width, int client_height) {
         const int width = static_cast<int>(static_cast<float>(client_width) / scale);
-        const bool narrow = width < 340;
+        const bool narrow = width < kNarrowPanelWidth;
         const auto move = [scale](HWND control, int x, int y, int w, int h) {
             ::MoveWindow(control, static_cast<int>(x * scale), static_cast<int>(y * scale),
-                         ScaleDip(w, scale), ScaleDip(h, scale), TRUE);
+                         theme::ScaledInt(w, scale), theme::ScaledInt(h, scale), TRUE);
         };
         if (owner_.state_ == app::SessionState::RecordingConfiguring) {
-            const int content = width - 32;
-            // Text starts where the button faces do, 6 DIPs inside the buttons.
-            constexpr int kText = 22;
-            const int second = narrow ? 16 : 16 + content / 2, second_row = narrow ? 204 : 164;
-            const int last_row = second_row + 48;
-            move(title_, kText, 16, content - 60, 24);
-            move(appearance_, width - 56, 8, 40, 40);
-            move(start_, 16, 48, content, 48);
-            move(format_mp4_, 16, 96, content / 2, 40);
-            move(format_gif_, 16 + content / 2, 96, content / 2, 40);
-            move(audio_label_, kText, 144, content - 12, 20);
-            move(gif_quality_label_, kText, 144, content - 12, 20);
+            const int content = width - 2 * kPanelInset, text_width = content - 2 * (kPanelTextInset - kPanelInset);
+            const int second = narrow ? kPanelInset : kPanelInset + content / 2, second_row = narrow ? 204 : 164;
+            const int last_row = second_row + kOptionRow;
+            move(title_, kPanelTextInset, 16, content - 60, 24);
+            move(appearance_, width - kPanelInset - theme::kButtonHeight, 8, theme::kButtonHeight, theme::kButtonHeight);
+            move(start_, kPanelInset, 48, content, 48);
+            move(format_mp4_, kPanelInset, 96, content / 2, theme::kButtonHeight);
+            move(format_gif_, kPanelInset + content / 2, 96, content / 2, theme::kButtonHeight);
+            move(audio_label_, kPanelTextInset, 144, text_width, 20);
+            move(gif_quality_label_, kPanelTextInset, 144, text_width, 20);
             const int half = narrow ? content : content / 2;
-            move(audio_system_, 16, 164, half, 40);
-            move(gif_high_quality_, 16, 164, half, 40);
-            move(audio_microphone_, second, second_row, half, 40);
-            move(gif_low_size_, second, second_row, half, 40);
-            move(include_cursor_, 16, last_row, content - 92, 40);
-            move(cancel_, 16 + content - 92, last_row, 92, 40);
-            if (!error_.empty()) { move(status_, kText, last_row + 44, content - 12, 56); }
+            move(audio_system_, kPanelInset, 164, half, theme::kButtonHeight);
+            move(gif_high_quality_, kPanelInset, 164, half, theme::kButtonHeight);
+            move(audio_microphone_, second, second_row, half, theme::kButtonHeight);
+            move(gif_low_size_, second, second_row, half, theme::kButtonHeight);
+            move(include_cursor_, kPanelInset, last_row, content - kCancelWidth, theme::kButtonHeight);
+            move(cancel_, kPanelInset + content - kCancelWidth, last_row, kCancelWidth, theme::kButtonHeight);
+            if (!error_.empty()) { move(status_, kPanelTextInset, last_row + 44, text_width, 56); }
         } else if (owner_.state_ == app::SessionState::RecordingFinalizing) {
-            move(status_, 36, 8, width - 52, 44);
+            move(status_, kStatusInset, 8, width - kStatusInset - kPanelInset, 44);
             // Centred, whether it takes one line or two.
             RECT box{};
             ::GetWindowRect(status_, &box);
@@ -795,12 +801,12 @@ private:
                 ::DeleteDC(dc);
             }
             const int shown = std::min(static_cast<int>(lines.bottom), client_height);
-            ::MoveWindow(status_, ScaleDip(36, scale), (client_height - shown) / 2, box.right - box.left, shown, TRUE);
+            ::MoveWindow(status_, theme::ScaledInt(kStatusInset, scale), (client_height - shown) / 2, box.right - box.left, shown, TRUE);
         } else {
             const int stop = StopButtonWidthDip(scale);
-            move(pause_resume_, 28, 10, 40, 40);
-            move(elapsed_, 72, 10, width - 84 - stop, 40);
-            move(stop_, width - 8 - stop, 10, stop, 40);
+            move(pause_resume_, 28, kActiveRowTop, theme::kButtonHeight, theme::kButtonHeight);
+            move(elapsed_, 72, kActiveRowTop, width - 84 - stop, theme::kButtonHeight);
+            move(stop_, width - 8 - stop, kActiveRowTop, stop, theme::kButtonHeight);
         }
     }
 
@@ -809,7 +815,7 @@ private:
             for (HWND boundary : boundaries_) { ::ShowWindow(boundary, SW_HIDE); }
             return;
         }
-        const int thickness = ScaleDip(3, scale);
+        const int thickness = theme::ScaledInt(kBoundaryThickness, scale);
         const RECT virtual_screen = platform::VirtualScreenBounds();
         const RECT& region = owner_.region_;
         const int width = static_cast<int>(platform::RectWidth(region));
