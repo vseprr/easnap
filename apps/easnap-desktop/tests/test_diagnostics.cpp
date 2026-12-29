@@ -10,12 +10,14 @@
 #include "platform/platform_utils.h"
 
 #include <crtdbg.h>
+#include <dbghelp.h>
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cwchar>
 #include <exception>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -307,6 +309,40 @@ bool RunChild(const wchar_t* kind, const std::wstring& directory, DWORD& exit_co
     return exited;
 }
 
+/// A structure at `offset` of a report; empty when the report is too short.
+template <typename T>
+std::optional<T> ReadAt(const std::string& dump, size_t offset) {
+    if (offset > dump.size() || dump.size() - offset < sizeof(T)) { return std::nullopt; }
+    T value;
+    std::memcpy(&value, dump.data() + offset, sizeof(T));
+    return value;
+}
+
+/// The report names the failure and holds the failing thread's registers,
+/// without the extended state the handler leaves out.
+bool DescribesFailure(const std::string& dump, DWORD code) {
+    const auto header = ReadAt<MINIDUMP_HEADER>(dump, 0);
+    if (!header) { return false; }
+    for (ULONG32 index = 0; index < header->NumberOfStreams; ++index) {
+        const auto entry =
+            ReadAt<MINIDUMP_DIRECTORY>(dump, header->StreamDirectoryRva + index * sizeof(MINIDUMP_DIRECTORY));
+        if (!entry || entry->StreamType != ExceptionStream) { continue; }
+        const auto stream = ReadAt<MINIDUMP_EXCEPTION_STREAM>(dump, entry->Location.Rva);
+        if (!stream || stream->ExceptionRecord.ExceptionCode != code || stream->ThreadId == 0) { return false; }
+        const auto context = ReadAt<CONTEXT>(dump, stream->ThreadContext.Rva);
+        return context && (context->ContextFlags & CONTEXT_FULL) == CONTEXT_FULL &&
+               (context->ContextFlags & CONTEXT_XSTATE) == CONTEXT_AMD64 && context->Rip != 0 && context->Rsp != 0;
+    }
+    return false;
+}
+
+/// Bytes of a register context with this machine's whole processor state.
+DWORD ProcessorStateSize() {
+    DWORD size = 0;
+    ::InitializeContext(nullptr, CONTEXT_ALL | CONTEXT_XSTATE, nullptr, &size);
+    return size;
+}
+
 /// What a failing process logged about its crash report, without the time and thread.
 std::string CrashLine(const std::wstring& directory, const wchar_t* kind) {
     for (const std::string& line : Lines(ReadFile(directory + L"\\child-" + kind + L".log"))) {
@@ -328,6 +364,10 @@ void TestCrashReports(const std::wstring& directory) {
     diagnostics::InstallCrashHandler(directory + L"\\missing\\crashes", L"test", 3);
     const diagnostics::CrashHandlerStatus status = diagnostics::CrashHandlerInstallStatus();
     CHECK(status.failed == diagnostics::CrashHandlerStep::Folder && status.error == ERROR_PATH_NOT_FOUND);
+
+    // Reports failed only on machines whose state is about 11.5 KB (AMX), so
+    // a passing run says which kind of machine it ran on.
+    std::printf("  processor state: %lu bytes\n", ProcessorStateSize());
 
     std::wstring previous;
     size_t expected_reports = 0;
@@ -366,6 +406,7 @@ void TestCrashReports(const std::wstring& directory) {
         previous = report->path;
         const std::string dump = ReadFile(report->path);
         CHECK(dump.size() > 1024 && dump.compare(0, 4, "MDMP") == 0);
+        CHECK(DescribesFailure(dump, kind.exit_code));
         CHECK(dump.size() < 8u * 1024 * 1024);  // Stacks and modules, not the heap.
 
         diagnostics::AcknowledgeCrashReports(directory);
