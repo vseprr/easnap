@@ -42,11 +42,13 @@ released; no visible change.
   - A failed read during an MP4 trim logs how far the export had come, for the
     open `mp4_trim_export_backend` failure below.
 - **Validated.** Fast tier on the host 33 of 33; clang-tidy with the CI's
-  checks 0 warnings in 94 files; the 16 gallery sheets at 125 % byte-identical
-  before and after; two independent reviews by reading. Lab Full
-  `20261229-070338-full`, before the corrections from the reviews: 70 of 70,
-  `island_capture_exclusion` on retry (a window slid in above the taskbar at
-  the right edge, as notifications do).
+  checks 0 warnings in 94 files; the 16 gallery sheets byte-identical before
+  and after, at 125 and at 150 %; two independent reviews by reading. Lab Full
+  `20261229-071947-full` on the final code: 70 of 70, two on retry
+  (`trim_timeline_seek_stress`, pointer elsewhere than expected;
+  `recording_pause_stop_stress`, below). `20261229-070338-full`, before the
+  corrections from the reviews: 70 of 70, `island_capture_exclusion` on retry
+  (a window slid in above the taskbar at the right edge, as notifications do).
 - **Not validated.** The crash-report change on a processor with AMX: only the
   hosted runner has shown the failure, so its Release and Debug jobs are the
   test.
@@ -259,7 +261,10 @@ given change is in the [change map](ui/change-map.md).
   uploads the bands it shows again, and the keyboard nudge and undo repaint
   the whole viewport.
 - `recording_pause_stop_stress` exceeded its 100 ms duration limit once, during
-  the validation of v1.0.2.
+  the validation of v1.0.2. On 2026-12-29 one recording paused and stopped at
+  once lasted 18.6 ms, less than one AAC packet (21.3 ms), and its file had no
+  audio, which the test expects; it passed on retry. Whether so short a
+  recording should carry silence is not decided.
 - The UI thread writes acknowledgements to the helper pipe synchronously; a
   helper that never reads could block it. The helper is the application's own
   process, so this needs a faulty helper.
