@@ -22,8 +22,10 @@ This file keeps no per-release sections.
 
 ## Remaining corrections (branch `fix/remaining-corrections`)
 
-What the structure refactor and the visual polish left open. Not merged, not
-released; no visible change.
+What the structure refactor and the visual polish left open; no visible
+change. Prepared as v1.4.1 ([notes](releases/v1.4.1.md)) in pull request #33,
+not published. The owner used the Release build on 2026-12-29 and found no
+problem.
 
 - **Implemented.**
   - Crash reports: the dump writer gets a copy of the failing thread's
@@ -41,7 +43,9 @@ released; no visible change.
     counts them as reported and limits a single capture to one second.
   - A failed read during an MP4 trim logs how far the export had come, for the
     open `mp4_trim_export_backend` failure below.
-- **Validated.** Fast tier on the host 33 of 33; clang-tidy with the CI's
+- **Validated.** Lab Full on the sources configured as 1.4.1
+  (`20261229-183735-full`, `dfdba49`): 70 of 70 with no retry. Before that:
+  Fast tier on the host 33 of 33; clang-tidy with the CI's
   checks 0 warnings in 94 files; the 16 gallery sheets byte-identical before
   and after, at 125 and at 150 %; two independent reviews by reading. Lab Full
   `20261229-071947-full` on the final code: 70 of 70, two on retry

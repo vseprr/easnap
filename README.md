@@ -15,10 +15,11 @@ and copy the result. Or record a short clip, trim it, and save it as MP4 or GIF.
 Capture, editing and export run locally, with no account, telemetry or network
 connection.
 
-> **v1.4.0** gives Easnap a new look: a redrawn icon set, tools sorted by
-> kind, clearer selections, smoother buttons and text that is easier to read,
-> in the Light and the Dark appearance. See the
-> [release notes](docs/releases/v1.4.0.md).
+> **v1.4.1** is a maintenance release with nothing new to see: a more reliable
+> crash report and tidier code. v1.4.0 gave Easnap a new look: a redrawn icon
+> set, tools sorted by kind, clearer selections, smoother buttons and text that
+> is easier to read. See the release notes of
+> [v1.4.1](docs/releases/v1.4.1.md) and [v1.4.0](docs/releases/v1.4.0.md).
 
 ![Easnap screenshot editor: a report marked up with a rectangle, a text label, an arrow, a tag and a pixelated column, above the floating toolbar](docs/images/editor.png)
 
@@ -150,7 +151,7 @@ the same menu.
 
 The binaries are unsigned, so Windows may display a publisher or reputation
 warning. Each package has a `.sha256` file in the same release. In the command
-below, replace `<version>` with the release you downloaded, for example `1.4.0`:
+below, replace `<version>` with the release you downloaded, for example `1.4.1`:
 
 ```powershell
 Get-FileHash .\Easnap-v<version>-windows-x64-setup.exe -Algorithm SHA256

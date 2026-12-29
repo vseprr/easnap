@@ -81,6 +81,18 @@ jobs:
           --label-exclude "interactive-desktop|desktop-visual|soak|preview"
           --exclude-regex "${{ matrix.configuration == 'Debug' && '^(capture_overlay_interaction|scrollshot_edit_performance)$' || '^capture_overlay_interaction$' }}"
 
+      # ctest shows a test's output only when it fails. The crash reports failed
+      # only on processors with a state of about 11.5 KB (AMX; ADR-030), so a
+      # passing run has to say what it ran on.
+      - name: Show the processor state the crash-report test saw
+        if: always()
+        shell: pwsh
+        run: |
+          $log = 'build/Testing/Temporary/LastTest.log'
+          $line = if (Test-Path -LiteralPath $log) { Select-String -LiteralPath $log -Pattern 'processor state: \d+ bytes' }
+          if ($line) { Write-Host $line.Line.Trim() } else { Write-Host 'The crash-report test did not report it.' }
+          Write-Host "Processor: $((Get-CimInstance Win32_Processor | Select-Object -First 1).Name)"
+
       - name: Report pending physical desktop validation
         if: always()
         shell: pwsh
