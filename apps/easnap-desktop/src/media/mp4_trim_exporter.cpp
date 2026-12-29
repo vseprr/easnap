@@ -1142,6 +1142,14 @@ bool TranscodeInterval(SourceDescription& source, MediaTime start, MediaTime end
             &flags, &source_time, &sample);
         stages.decode += DiagnosticsClock::now() - decode_started;
         if (FAILED(result) || (flags & MF_SOURCE_READERF_ERROR) != 0) {
+            // How far the export had come, and which stream was still read.
+            platform::LogMessage(
+                L"[Trim] Read failed at stream=%lu flags=0x%lX time=%lld video_done=%d audio_done=%d "
+                L"video_started=%d audio_started=%d frames=%llu audio_packets=%llu nv12=%d d3d=%d",
+                actual_stream, flags, source_time, video_done ? 1 : 0, audio_done ? 1 : 0,
+                video_started ? 1 : 0, audio_started ? 1 : 0, static_cast<unsigned long long>(frames_written),
+                static_cast<unsigned long long>(audio_packets_written), source.native_nv12 ? 1 : 0,
+                source.d3d_requested ? 1 : 0);
             LogFailure(L"Reading and decoding the source MP4",
                        FAILED(result) ? result : E_FAIL);
             return false;

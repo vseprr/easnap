@@ -1254,7 +1254,14 @@ void TestRealDesktopRecordingSession() {
                 static_cast<uint64_t>((first_active + second_active).count());
             const uint64_t expected_attempts =
                 requested_active_milliseconds * frame_rate / 1000;
-            CHECK(diagnostics.capture_attempts + 2 >= expected_attempts);
+            // A capture that overruns its slot skips the overdue ones and
+            // counts them (ADR-005, rule 3), so a slow machine attempts fewer
+            // without losing any. The tolerance covers the capture a pause or
+            // stop interrupts, whose overrun is not counted.
+            CHECK(diagnostics.capture_attempts + diagnostics.pacing_slots_missed + 2 >= expected_attempts);
+            // A stall is a failure and not slowness: the longest capture in
+            // the lab runs up to 2026-12-29 took 68 ms.
+            CHECK(diagnostics.capture_attempt_timing.maximum_microseconds < 1'000'000);
             if (diagnostics.no_new_frames > 1) {
                 CHECK(diagnostics.reused_frames > 0);
             }
