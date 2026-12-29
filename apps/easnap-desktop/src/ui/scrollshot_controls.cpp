@@ -64,8 +64,11 @@ constexpr float kPreviewWidth = 160.0f;
 constexpr float kPreviewPadding = 4.0f;
 constexpr float kIslandHeight = 72.0f;
 constexpr float kStartHeight = 48.0f;
-constexpr float kButton = 40.0f;
+constexpr float kIslandPadding = 8.0f;      // Around the status and after the last button.
+constexpr float kButtonGap = 4.0f;          // Between buttons, and from the grip to the status.
+constexpr float kStartAllowance = 64.0f;    // Width of Start beyond its caption.
 constexpr float kStatusWidth = 250.0f;
+constexpr float kSizeHeight = 20.0f;        // The image size, above the message.
 
 /// The height of one line of `font`, as a static label draws it.
 [[nodiscard]] LONG LineHeight(HFONT font) {
@@ -168,17 +171,17 @@ public:
         // The mode options sit at the top of a monitor; keep clear of them.
         for (platform::MonitorInfo& monitor : monitors) {
             monitor.work_area.top = std::max(monitor.work_area.top, monitor.bounds.top +
-                                                                        theme::Scaled(theme::kPaletteButtonHeight + 2 * theme::kPalettePadding, monitor.scale()));
+                                                                        theme::Scaled(theme::kModeIslandHeight, monitor.scale()));
         }
 
         const bool start = owner_.view_ == View::Start;
-        const LONG padding = theme::Scaled(8, scale);
-        const LONG button = theme::Scaled(kButton, scale);
+        const LONG padding = theme::Scaled(kIslandPadding, scale);
+        const LONG button = theme::Scaled(theme::kButtonHeight, scale);
         const LONG grip = theme::Scaled(theme::kIslandGripWidth, scale);
         const LONG height = theme::Scaled(start ? kStartHeight : kIslandHeight, scale);
-        const LONG start_width = TextWidth(ui_font_, strings::Get(IDS_SCROLLSHOT_START)) + theme::Scaled(64, scale);
+        const LONG start_width = TextWidth(ui_font_, strings::Get(IDS_SCROLLSHOT_START)) + theme::Scaled(kStartAllowance, scale);
         const LONG status_width = theme::Scaled(kStatusWidth, scale);
-        const LONG button_gap = theme::Scaled(4, scale);
+        const LONG button_gap = theme::Scaled(kButtonGap, scale);
         const LONG width = start ? grip + start_width + button_gap + button + padding
                                  : grip + status_width + padding + 4 * button + 3 * button_gap + padding;
         const LONG preview_width = PreviewPixelWidth(owner_.frame_) + 2 * theme::Scaled(kPreviewPadding, scale);
@@ -221,8 +224,8 @@ public:
     /// The size and the message below it, centred as one block whether the
     /// message takes one line or two.
     void PlaceStatus(float scale) {
-        const LONG height = theme::Scaled(kIslandHeight, scale), left = theme::Scaled(theme::kIslandGripWidth, scale) + theme::Scaled(4, scale);
-        const LONG width = theme::Scaled(kStatusWidth, scale) - theme::Scaled(4, scale), size_height = theme::Scaled(20, scale);
+        const LONG height = theme::Scaled(kIslandHeight, scale), left = theme::Scaled(theme::kIslandGripWidth, scale) + theme::Scaled(kButtonGap, scale);
+        const LONG width = theme::Scaled(kStatusWidth, scale) - theme::Scaled(kButtonGap, scale), size_height = theme::Scaled(kSizeHeight, scale);
         wchar_t text[512]{};
         ::GetWindowTextW(message_, text, ARRAYSIZE(text));
         RECT lines{0, 0, width, 0};

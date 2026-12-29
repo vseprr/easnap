@@ -161,12 +161,23 @@ constexpr size_t kNameCapacity = 32;
 constexpr size_t kPrefixCapacity = MAX_PATH + kNameCapacity + 2;
 /// The prefix and "20261013-123456-789-<pid>-9.dmp".
 constexpr size_t kReportPathCapacity = kPrefixCapacity + 48;
-constexpr unsigned kDumpAttempts = 4;      ///< The last one asks for the smallest dump.
+constexpr unsigned kDumpAttempts = 4;      ///< The last two ask for less, see `WriteReport`.
 constexpr ULONGLONG kRetryStartMs = 5000;  ///< No attempt begins later than this after the request.
 constexpr DWORD kRetryPauseMs = 100;
+/// More than the processor state of any current machine (11.5 KB with AMX).
+constexpr size_t kContextCapacity = size_t{32} * 1024;
+/// Stack kept back for reporting a stack overflow: Windows puts the whole
+/// processor state on it before any handler runs.
+constexpr ULONG kStackGuarantee = 64 * 1024;
 
 using WriteDumpFunction = BOOL(WINAPI*)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, PMINIDUMP_EXCEPTION_INFORMATION,
                                         PMINIDUMP_USER_STREAM_INFORMATION, PMINIDUMP_CALLBACK_INFORMATION);
+
+/// The failing thread's registers, followed by zeros up to `kContextCapacity`.
+struct PaddedContext {
+    CONTEXT context;
+    BYTE padding[kContextCapacity - sizeof(CONTEXT)];
+};
 
 struct CrashState {
     wchar_t prefix[kPrefixCapacity]{};  ///< Built when the handler is installed.
@@ -174,6 +185,7 @@ struct CrashState {
     HANDLE request{nullptr};
     HANDLE done{nullptr};
     EXCEPTION_POINTERS* pointers{nullptr};
+    PaddedContext context{};  ///< Written by the report thread only.
     DWORD thread_id{0};
     CrashHandlerStatus status;
     std::atomic<long> entered{0};
@@ -210,16 +222,31 @@ CrashState& Crash() {
 
 /// Writes the report into `file`. When Windows fails, for example to read a
 /// thread that is ending at that moment, the file is emptied and the report
-/// tried again, the last time as the smallest dump. A retry is started only
-/// while the request is less than five seconds old (so it begins by about
+/// tried again: the third time as the smallest dump, the last time also
+/// without the exception, which still shows every thread. A retry is started
+/// only while the request is less than five seconds old (so it begins by about
 /// 5.1 s after the pause), and the last one ends long before `Filter` stops
 /// waiting at twenty. `first_error` is what the first failed attempt reported.
-[[nodiscard]] bool WriteReport(const CrashState& state, HANDLE file, ULONGLONG requested, unsigned& attempts,
+///
+/// The registers are handed over as a padded copy without the extended state
+/// (AVX and later). dbghelp of build 20348 reads as many bytes as the
+/// processor's whole state has, also from a context that `RaiseException`
+/// made and that is shorter; with AMX it then read past the end of the stack
+/// and failed with ERROR_INVALID_USER_BUFFER.
+[[nodiscard]] bool WriteReport(CrashState& state, HANDLE file, ULONGLONG requested, unsigned& attempts,
                                DWORD& first_error) noexcept {
+    EXCEPTION_POINTERS pointers{};
+    if (state.pointers != nullptr) { pointers = *state.pointers; }
+    if (pointers.ContextRecord != nullptr) {
+        state.context.context = *pointers.ContextRecord;
+        state.context.context.ContextFlags &= ~(CONTEXT_XSTATE & ~CONTEXT_AMD64);
+        pointers.ContextRecord = &state.context.context;
+    }
     MINIDUMP_EXCEPTION_INFORMATION exception{};
     exception.ThreadId = state.thread_id;
-    exception.ExceptionPointers = state.pointers;
+    exception.ExceptionPointers = &pointers;
     exception.ClientPointers = FALSE;
+    const bool has_exception = pointers.ExceptionRecord != nullptr && pointers.ContextRecord != nullptr;
     attempts = 0;
     while (attempts < kDumpAttempts) {
         if (attempts > 0) {
@@ -232,11 +259,12 @@ CrashState& Crash() {
         }
         ++attempts;
         // Stacks, modules and thread states. No heap, no handle data.
-        const auto type = static_cast<MINIDUMP_TYPE>(attempts < kDumpAttempts ? MiniDumpNormal | MiniDumpWithThreadInfo |
-                                                                                    MiniDumpWithUnloadedModules
-                                                                              : MiniDumpNormal);
+        const auto type = static_cast<MINIDUMP_TYPE>(
+            attempts < kDumpAttempts - 1 ? MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules
+                                         : MiniDumpNormal);
         if (state.write_dump(::GetCurrentProcess(), ::GetCurrentProcessId(), file, type,
-                             state.pointers != nullptr ? &exception : nullptr, nullptr, nullptr) != FALSE) {
+                             has_exception && attempts < kDumpAttempts ? &exception : nullptr, nullptr,
+                             nullptr) != FALSE) {
             return true;
         }
         if (attempts == 1) { first_error = ::GetLastError(); }
@@ -467,6 +495,11 @@ void InstallCrashHandler(const std::wstring& directory, const wchar_t* name, int
         return;  // Windows Error Reporting keeps its default behaviour.
     }
     ::CloseHandle(thread);
+    // For the calling thread only, the one that runs the windows. A processor
+    // with a large state (AMX) can need more stack than the default leaves to
+    // call `Filter` after a stack overflow (ADR-030).
+    ULONG guarantee = kStackGuarantee;
+    static_cast<void>(::SetThreadStackGuarantee(&guarantee));
     ::SetUnhandledExceptionFilter(Filter);
     // `std::terminate` installs per thread; its default ends in abort, which
     // raises SIGABRT for the whole process.

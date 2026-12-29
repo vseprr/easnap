@@ -5,6 +5,9 @@
 #include <windows.h>
 #include <d2d1.h>
 
+#include <algorithm>
+#include <cmath>
+
 #include "platform/app_messages.h"
 #include "app/appearance_theme.h"
 
@@ -64,10 +67,17 @@ void NotifyWindows() noexcept;
 // Metrics (device-independent pixels; multiply by the monitor DPI scale)
 // ---------------------------------------------------------------------------
 
+/// Outer height of a styled button, and of a row of them. The face is
+/// kButtonFaceInset smaller on every side.
+inline constexpr int kButtonHeight = 40;
+
 /// Mode buttons are as wide as their widest label needs, but not narrower.
 inline constexpr float kPaletteButtonMinimumWidth = 112.0f;
-inline constexpr float kPaletteButtonHeight = 40.0f;
+inline constexpr float kPaletteButtonHeight = static_cast<float>(kButtonHeight);
 inline constexpr float kPalettePadding = 4.0f;
+/// The mode island. It sits at the top of a monitor, and every other island
+/// keeps this strip clear.
+inline constexpr float kModeIslandHeight = kPaletteButtonHeight + 2 * kPalettePadding;
 inline constexpr float kSelectionBorder = 2.0f;
 inline constexpr float kHandleSize = 9.0f;
 inline constexpr float kHandleHitRadius = 10.0f;
@@ -116,6 +126,9 @@ inline constexpr float kPanelGripWidth = 28.0f;  // Grip of the recording panel 
 inline constexpr int kIslandGap = 8;             // Between an island and the frame or another island.
 inline constexpr int kIslandMargin = 12;         // Between an island and the work area edge.
 
+// Fixed dialogs (ui/message_dialog, ui/settings_dialog).
+inline constexpr int kDialogMargin = 24;  // Dialog edge to text, fields and button faces.
+
 // Custom window caption (ui/window_chrome).
 inline constexpr int kCaptionHeight = 40;                       // Height of the caption.
 inline constexpr float kCaptionButtonSize = 34.0f;              // Square caption button.
@@ -158,6 +171,13 @@ inline constexpr float kTrimFontSize = 12.5f;    // The trim window.
 
 /// Rounds a device-independent length to whole physical pixels (minimum 1).
 [[nodiscard]] int Scaled(float dip, float scale) noexcept;
+
+/// The same for a whole number of DIPs, multiplied in single precision. The
+/// two agree at every scale Windows offers, but can round a half differently
+/// at a custom DPI, so a layout keeps the one it was made with.
+[[nodiscard]] inline int ScaledInt(int dip, float scale) noexcept {
+    return std::max(1, static_cast<int>(std::lround(static_cast<float>(dip) * scale)));
+}
 
 // ---------------------------------------------------------------------------
 // GDI drawing helpers

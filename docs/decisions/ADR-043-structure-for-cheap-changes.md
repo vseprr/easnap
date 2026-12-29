@@ -195,6 +195,30 @@ The application and the 12 tests that compile these files read them from one
 CMake list, `EASNAP_CONTROL_SOURCES`. It is a source list and not a static
 library, for the reason given above.
 
+### Amendment 2026-12-29: the editor's painting, gestures and input
+
+`screenshot_editor.cpp` (1,696 lines) gave up three concerns, with no change
+in behaviour:
+
+| Unit | Holds |
+|---|---|
+| `editor/image_painter` | `ImagePainter`: the Direct2D target, the rows of the picture it holds, the pixel effects and the paint itself. It gets an `ImageScene` for each paint and knows no window |
+| `editor/annotation_gesture` | `AnnotationGesture`: a stroke, move or resize in progress, in image coordinates, and what it damages; no window, no document |
+| `editor/screenshot_editor_input.cpp` | the messages, keys and buttons of `ScreenshotEditor` itself; the class stays one |
+
+`screenshot_editor.cpp` keeps the session, the document, the selection, the
+image and its export, in about 1,000 lines. The application and the seven tests
+that compile the whole editor read its files from `EASNAP_EDITOR_SOURCES`. The
+gestures have a unit test of their own, `annotation_gesture_logic`.
+
+Layout measures that stood as numbers in the recording panel, the Settings
+dialog, the trim window and the Scrollshot islands have names. Those that
+several surfaces share are in `ui/ui_theme.h` (`kButtonHeight`,
+`kModeIslandHeight`, `kDialogMargin`); the others stay in their file.
+`theme::ScaledInt` replaces private copies of the same function. It multiplies
+in single precision and `theme::Scaled` in double: they agree at every scale
+Windows offers but not at every custom DPI, so both stay.
+
 ## Consequences
 
 - A colour, metric, icon, button, tool, shortcut, message or identifier is
@@ -210,7 +234,8 @@ library, for the reason given above.
   compiles. Dead code was removed: `ApplyMosaic`,
   `AnnotationDocument::HasRedactions` and English button names in the editor
   that the string tables always replaced.
-- Left as they are: `screenshot_editor.cpp` (1,688 lines) with
+- Left as they are (`screenshot_editor.cpp` was split and the layout literals
+  were named on 2026-12-29, above): `screenshot_editor.cpp` (1,688 lines) with
   `OnToolbarActivated` at about 99 lines; `ContextPanelOwner` with 22 methods
   and `TextEditorOwner` with 17; `TrimWindow::HandleMessage` (87 lines, near
   the ADR-024 frame path); per-tool decisions in `DrawAnnotation` and

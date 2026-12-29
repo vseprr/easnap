@@ -24,15 +24,18 @@ namespace easnap::ui {
 namespace {
 
 constexpr int kDialogWidth = 600;   // DIP
-constexpr int kMargin = 24;
+constexpr int kMargin = theme::kDialogMargin;
 constexpr int kLabelWidth = 204;
 constexpr int kFieldLeft = kMargin + kLabelWidth + 8;
 constexpr int kRowHeight = 40;
 constexpr int kRowGap = 8;
+constexpr int kButtonGap = 12;    // Between the faces of two buttons.
+constexpr int kHintHeight = 40;   // Two lines below the shortcut.
 /// Buttons are this much larger than the face they draw, on every side, so
 /// that faces, fields and labels share their edges.
 constexpr int kFace = static_cast<int>(theme::kButtonFaceInset);
 constexpr int kFieldHeight = 34;  // Of a list and of a button's face.
+constexpr int kButtonOuterHeight = kFieldHeight + 2 * kFace;
 constexpr int kMinimumButton = 112;
 
 /// The dialog's styled buttons with a caption, indexes into kSettingsButtons.
@@ -203,7 +206,7 @@ struct Dialog {
         const auto button = [&](SettingsButton which, int x, int y, int w) {
             const StyledButtonRow& row = kSettingsButtons[which];
             HWND control = make(L"BUTTON", strings::Get(row.caption), row.window_style, row.id, x - Dip(kFace),
-                                y + (Dip(kRowHeight) - Dip(kFieldHeight + 2 * kFace)) / 2, w + 2 * Dip(kFace), Dip(kFieldHeight + 2 * kFace));
+                                y + (Dip(kRowHeight) - Dip(kButtonOuterHeight)) / 2, w + 2 * Dip(kFace), Dip(kButtonOuterHeight));
             ok = ok && StyleButton(control, row.style);
             return control;
         };
@@ -219,7 +222,7 @@ struct Dialog {
         // Widths of the face, which is what one sees of a button.
         const auto face_width = [&](HWND control) { return std::max(Dip(kMinimumButton), ButtonContentWidth(control) - 2 * Dip(kFace)); };
         const auto resize = [&](HWND control, int face) {
-            ::SetWindowPos(control, nullptr, 0, 0, face + 2 * Dip(kFace), Dip(kFieldHeight + 2 * kFace), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            ::SetWindowPos(control, nullptr, 0, 0, face + 2 * Dip(kFace), Dip(kButtonOuterHeight), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         };
 
         int y = Dip(kWindowChromeHeight + 12);
@@ -243,15 +246,15 @@ struct Dialog {
 
         label(IDS_SETTINGS_SHORTCUT, y);
         HWND shortcut = make(L"BUTTON", L"", WS_TABSTOP | BS_PUSHBUTTON, kSettingsShortcut, Dip(kFieldLeft - kFace),
-                             y + (Dip(kRowHeight) - Dip(kFieldHeight + 2 * kFace)) / 2, field_width + 2 * Dip(kFace), Dip(kFieldHeight + 2 * kFace));
+                             y + (Dip(kRowHeight) - Dip(kButtonOuterHeight)) / 2, field_width + 2 * Dip(kFace), Dip(kButtonOuterHeight));
         ok = ok && StyleButton(shortcut) &&
              ::SetWindowSubclass(shortcut, ShortcutProc, kShortcutFieldSubclass, reinterpret_cast<DWORD_PTR>(this)) != FALSE;
         y += Dip(kRowHeight + 2);
         // Two lines: the instruction while a shortcut is awaited, or why one was refused.
         HWND hint = make(L"STATIC", L"", SS_LEFT | SS_NOPREFIX, kSettingsShortcutHint, Dip(kFieldLeft), y, field_width,
-                         Dip(40));
+                         Dip(kHintHeight));
         ok = ok && StyleLabel(hint);
-        y += Dip(40);
+        y += Dip(kHintHeight);
 
         const int full_width = width - 2 * Dip(kMargin);
         HWND startup = button(kStartWithWindowsButton, Dip(kMargin), y, full_width);
@@ -270,7 +273,7 @@ struct Dialog {
             HWND change = button(change_button, Dip(kFieldLeft), y, Dip(kMinimumButton));
             const int change_width = face_width(change);
             resize(change, change_width);
-            HWND reset = button(reset_button, Dip(kFieldLeft) + change_width + Dip(12), y, Dip(kMinimumButton));
+            HWND reset = button(reset_button, Dip(kFieldLeft) + change_width + Dip(kButtonGap), y, Dip(kMinimumButton));
             resize(reset, face_width(reset));
             y += step;
         };
@@ -280,15 +283,15 @@ struct Dialog {
         y += step;
         folder_row(IDS_SETTINGS_VIDEO_FOLDER, kSettingsVideoFolder, kVideoChangeButton, kVideoResetButton);
 
-        y += Dip(8);
+        y += Dip(kRowGap);
         HWND cancel = button(kCancelButton, 0, y, Dip(kMinimumButton));
         HWND accept = button(kAcceptButton, 0, y, Dip(kMinimumButton));
         const int cancel_width = face_width(cancel), accept_width = face_width(accept);
         resize(cancel, cancel_width);
         resize(accept, accept_width);
-        const int cancel_left = width - Dip(kMargin) - cancel_width, button_top = y + (Dip(kRowHeight) - Dip(kFieldHeight + 2 * kFace)) / 2;
+        const int cancel_left = width - Dip(kMargin) - cancel_width, button_top = y + (Dip(kRowHeight) - Dip(kButtonOuterHeight)) / 2;
         ::SetWindowPos(cancel, nullptr, cancel_left - Dip(kFace), button_top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        ::SetWindowPos(accept, cancel, cancel_left - Dip(12) - accept_width - Dip(kFace), button_top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        ::SetWindowPos(accept, cancel, cancel_left - Dip(kButtonGap) - accept_width - Dip(kFace), button_top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
         y += Dip(kRowHeight + 20);
         if (!ok) { return false; }
 

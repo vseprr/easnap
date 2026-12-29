@@ -44,6 +44,9 @@ All in `ui/ui_theme.h`, in device-independent pixels unless noted.
 | Button and island animation timings (ms) | `kButtonPressMs`, `kButtonReleaseMs`, `kButtonCheckMs`, `kButtonHoverMs`, `kAnimationTickMs`, `kIslandFadeMs` |
 | Grips | `kIslandGripWidth` (mode, editor and Scrollshot islands), `kPanelGripWidth` (recording panel); two values on purpose |
 | Gap and margin of islands | `kIslandGap`, `kIslandMargin` |
+| Height of buttons and of the mode island | `kButtonHeight`, `kModeIslandHeight` |
+| Margin of the fixed dialogs | `kDialogMargin` |
+| DIPs to pixels | `Scaled`, `ScaledInt` (single precision; a layout keeps the one it was made with) |
 | Custom caption | `kCaptionHeight` (read through `kWindowChromeHeight` in `ui/window_chrome.h`), `kCaptionButtonSize`, `kCaptionButtonGap`, `kResizeEdge`, `kCaptionTitleInset`, `kCaptionTitleReserveResizable`, `kCaptionTitleReserveFixed` |
 | Owner-drawn menus | `kMenuItemHeight` … `kMenuArrowSize` |
 | Tooltip width, margins and radius | `kTooltipMaxWidth`, `kTooltipMarginX`, `kTooltipMarginY`, `kTooltipRadius` |
@@ -71,7 +74,7 @@ a tooltip by `AddButtonTooltip`.
 | Editor tools | `editor/annotation_tools.h` | `kToolDefinitions` (one `ToolDefinition` per `ToolId`: identifier, place on the island, separator, name, icon) |
 | Editor options and commands (icon, tooltip, role) | `editor/toolbar_item.cpp` | `kEditorButtonLooks`; the commands are `CommandId` in `editor/toolbar_item.h` |
 | Which options the property island shows for a tool | `editor/annotation_tools.h` | `ToolDefinition::properties` (`ToolProperties`); laid out by `LayOutContextPanel` in `editor/context_panel_layout.cpp` |
-| What an editor button does | `editor/screenshot_editor.cpp` | `ScreenshotEditor::OnToolbarActivated` |
+| What an editor button does | `editor/screenshot_editor_input.cpp` | `ScreenshotEditor::OnToolbarActivated` |
 | Annotation colour swatches | `editor/annotation_palette.h` | `kAnnotationSwatchColors`; their names are the `colors` list in `CreateToolbarButton` (`editor/toolbar_item.cpp`) |
 | Stroke thickness and brush size choices | `editor/toolbar_item.h` | `kThicknessOptions`, `kBrushSizeOptions` |
 | Mode island | `ui/overlay.cpp` | `kModeButtons` (`ModeButtonRow`) |
@@ -109,6 +112,8 @@ Each concern has a header and a source of its own; the list in the build is
 | Per-tool facts: text box, base effect, selectable, pointer, property island | `editor/annotation_tools.h` | `ToolDefinition`; read through `IsTextTool`, `IsBaseEffect`, `IsSelectable`, `PropertiesOf`, `CursorFor` |
 | How an annotation is drawn | `editor/annotation_renderer.cpp` | `DrawAnnotation` (switch on the tool) |
 | Selection frame and handles as drawn | `editor/annotation_renderer.cpp` | `DrawSelectionChrome` |
+| Dragging: what a stroke, move or resize does to the points, which handle is hit, what is repainted | `editor/annotation_gesture.cpp` | `AnnotationGesture`, `HandleAt`, `AnnotationDamage`; the editor's side is `BeginStroke`, `UpdateStroke`, `EndStroke` in `editor/screenshot_editor.cpp` |
+| How the picture gets on the screen (device, bands of a tall picture, effects) | `editor/image_painter.cpp` | `ImagePainter::Paint`, `EnsureRows`, `UpdateEffects` |
 | Hit test, bounds and handle points | `editor/annotation_document.cpp` | `Annotation::HitTest`, `Annotation::bounds`, `Annotation::Handles` |
 | Add a tool | `editor/annotation_document.h`, `editor/annotation_tools.h`, `ui/control_ids.h` | a `ToolId` value, its `ToolDefinition`, the count of `kToolButtons` and, after `Watermark`, the anchor of `kToolCount`; then the three places above |
 
@@ -118,8 +123,8 @@ Each concern has a header and a source of its own; the list in the build is
 |---|---|---|
 | A plain editor shortcut (key, Ctrl, Shift, document only) | `editor/key_commands.h` | a `KeyBinding` row in `kKeyBindings`; the first matching row wins |
 | A new shortcut command | `editor/key_commands.h` | a `KeyCommand` value (every row must name one) |
-| What a shortcut command does | `editor/screenshot_editor.cpp` | `ScreenshotEditor::RunKeyCommand` |
-| Keys that depend on the editing state (Esc, Delete, nudges, Tab) | `editor/screenshot_editor.cpp` | `ScreenshotEditor::OnKeyDown`, before the table |
+| What a shortcut command does | `editor/screenshot_editor_input.cpp` | `ScreenshotEditor::RunKeyCommand` |
+| Keys that depend on the editing state (Esc, Delete, nudges, Tab) | `editor/screenshot_editor_input.cpp` | `ScreenshotEditor::OnKeyDown`, before the table |
 
 ## Messages, identifiers and windows
 
@@ -136,6 +141,6 @@ Each concern has a header and a source of its own; the list in the build is
 |---|---|---|
 | Which folder may include which | `scripts/check_repository_hygiene.py` | `LAYER_TIERS`, `SAME_TIER_INCLUDES`, `STRINGS_USERS`, checked by `include_direction_violations`; tests in `scripts/test_repository_hygiene.py` |
 | An `app/` header that `ui/` and `editor/` may include | `scripts/check_repository_hygiene.py` | `APP_VALUE_HEADERS` (a listed header may include only lower layers or another listed header) |
-| A new `.cpp` in the application | `apps/easnap-desktop/CMakeLists.txt` | `EASNAP_SOURCES`; a shared control or window helper goes into `EASNAP_CONTROL_SOURCES`, which the tests read too |
+| A new `.cpp` in the application | `apps/easnap-desktop/CMakeLists.txt` | `EASNAP_SOURCES`; a shared control or window helper goes into `EASNAP_CONTROL_SOURCES` and an editor unit into `EASNAP_EDITOR_SOURCES`, which the tests read too |
 | Which windows the review pictures show (lab only, [testing](../testing.md#diagnostics-that-are-not-registered-tests)) | `apps/easnap-desktop/tests/ui_gallery.cpp` | one function per surface, called from `DrawSheets` |
 | The same `.cpp` in the tests | `apps/easnap-desktop/tests/CMakeLists.txt` | every `add_executable` that compiled the file the code came from, or that now calls it |

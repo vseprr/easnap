@@ -175,8 +175,7 @@ void EditorToolbar::Paint(HDC dc, float scale) const {
 RECT EditorToolbar::InitialWindowRect(const RECT& screen_region, float scale) const {
     const auto monitor = platform::MonitorForRect(screen_region);
     RECT work = monitor.work_area;
-    work.top = std::max(work.top, monitor.bounds.top + ui::theme::Scaled(
-                                                           ui::theme::kPaletteButtonHeight + 2 * ui::theme::kPalettePadding, monitor.scale()));
+    work.top = std::max(work.top, monitor.bounds.top + ui::theme::Scaled(ui::theme::kModeIslandHeight, monitor.scale()));
     const LONG width = std::min(platform::RectWidth(work), static_cast<LONG>(kIslandWidth * scale));
     const LONG height = toolbar_rect_.bottom;
     const LONG margin = static_cast<LONG>(kCanvasGap * scale);

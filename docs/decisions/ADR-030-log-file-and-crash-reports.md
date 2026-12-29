@@ -5,7 +5,8 @@
 **Amended:** 2026-11-07 — a report never replaces another
 **Amended:** 2026-11-09 — the crash line names the step that failed and its
 error, a failed dump is tried again, and the report thread allocates nothing
-itself
+itself  
+**Amended:** 2026-12-29 — reports on processors with a large state (AMX)
 
 ## Context
 
@@ -72,11 +73,20 @@ process with the failure's code.
   through `OutputDebugStringA`, which, unlike the W function, converts
   nothing on the heap.
 - When `MiniDumpWriteDump` fails, the file is emptied and the dump tried
-  again after 100 ms: four attempts in all, the last one with
-  `MiniDumpNormal` alone. A retry is started only while the request is less
+  again after 100 ms: four attempts in all, the last two with
+  `MiniDumpNormal` alone and the last one also without the exception
+  (amended 2026-12-29). A retry is started only while the request is less
   than five seconds old, so the last attempt begins by about 5.1 seconds and
   ends long before the failing thread stops waiting at 20 seconds. The file
   is deleted only when every attempt failed.
+- The dump writer gets a copy of the failing thread's registers, padded with
+  zeros to 32 KB and without the extended state (AVX and later), on every
+  machine (amended 2026-12-29). See
+  [the cause](#amendment-2026-12-29-processors-with-a-large-state).
+- `InstallCrashHandler` keeps 64 KB of stack back for reporting a stack
+  overflow on the thread that calls it, the one that runs the windows
+  (`SetThreadStackGuarantee`, amended 2026-12-29). Other threads keep the
+  default of Windows.
 - Once a failure is reported, the report thread calls nothing of the C
   runtime and allocates nothing itself: the file name and the line are built
   in fixed buffers on its stack, the name's folder part and the log's state
@@ -120,6 +130,38 @@ The next start tells the user once: Easnap closed unexpectedly, a report was
 saved on this computer, nothing has been sent, here is the folder. The report
 is then marked as seen.
 
+### Amendment 2026-12-29: processors with a large state
+
+The line added on 2026-11-09 named the failure on GitHub's hosted runner:
+`write failed with 0x800706F8, attempts: 4` (`ERROR_INVALID_USER_BUFFER`). In
+three failed jobs of 2026-12-28 and 2026-12-29 every access violation was
+reported, nearly every failure raised in software was not, and the stack
+overflow left no line at all.
+
+- **The writer.** Another project traced the same error on the same runner image
+  to processors with AMX: dbghelp of build 20348 reads as many bytes from the
+  exception's context as the processor's whole state has, 11,567 with AMX
+  ([report](https://github.com/servaltullius/Tullius_ctd_loger/releases/tag/v0.2.60-rc3)).
+  A second one met a related failure there, with other error codes and in about
+  one write of ten, on contexts that do carry the whole state; without the
+  extended state it had none in 1,500 writes
+  ([report](https://github.com/happy-dwarf-team/anvil/pull/788)). The copy
+  covers both.
+  The context of a hardware failure is that long. The one `RaiseException`
+  makes is shorter, so near the end of the stack the read leaves the stack.
+  That agrees with which children failed here, also with the one worker-thread
+  child that was reported in Debug and not in Release. Every retry read the
+  same bytes, so it could not help.
+- **The stack overflow.** Windows puts the whole state on the overflowing
+  stack before it calls any handler. The likely reason for the missing line is
+  that with AMX this does not fit into what is left by default, so the handler
+  never runs.
+
+The copy is used on every machine and not only after a failure, so the test
+exercises the path that matters. What it costs is the extended state in the
+report's exception: the upper halves of the vector registers and, where the
+processor has them, the AVX-512 registers and the AMX tiles.
+
 ## Consequences
 
 - Reading a report needs the symbol files of the build that wrote it. Release
@@ -150,10 +192,14 @@ megabytes and log that the report was written; the retention limit and the
 "seen" mark are checked on the way. A ninth child removes its crash folder
 after installing the handler and then causes an access violation: it must end
 with that code, leave no report and log that creating the file failed with
-0x00000003 (path not found). The test prints every child's line. A folder
+0x00000003 (path not found). Each report must name the failure's code and
+hold the failing thread's registers. The test prints every child's line and
+the size of the processor's state, so a run shows whether it covered a machine
+with AMX. A folder
 that cannot be created reports the `Folder` step with that error. The retry
 is not exercised: `MiniDumpWriteDump` cannot be made to fail without a fake.
-The test passes in Release and Debug.
+The test passes in Release and Debug on the development PC (state of 1,663
+bytes). The amendment of 2026-12-29 has not run on a processor with AMX yet.
 
 In the running application the log file, the notice after a report and its
 single appearance were checked by hand.

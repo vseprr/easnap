@@ -26,13 +26,14 @@
 #include "app/app_settings.h"
 #include "app/appearance_theme.h"
 #include "editor/annotation_document.h"
+#include "editor/annotation_gesture.h"
 #include "editor/annotation_palette.h"
 #include "editor/editor_context_panel.h"
 #include "editor/editor_export.h"
 #include "editor/editor_toolbar.h"
+#include "editor/image_painter.h"
 #include "editor/image_viewport.h"
 #include "editor/key_commands.h"
-#include "editor/redaction_renderer.h"
 #include "editor/text_annotation_editor.h"
 #include "platform/bgra_image.h"
 #include "platform/image_export.h"
@@ -179,14 +180,8 @@ private:
     void InvalidateImage(const RECT& source_bounds) const;
     /// The desktop pixels, inside the viewport, that show `source_bounds`.
     [[nodiscard]] RECT DesktopDamage(const RECT& source_bounds) const;
-    /// Image pixels that showing `annotation` can touch: its bounds, its
-    /// strokes and their antialiasing, and with `selected` the selection frame
-    /// and handles, which keep their size on screen.
-    [[nodiscard]] RECT AnnotationDamage(const Annotation& annotation, bool selected) const;
-    [[nodiscard]] RECT PendingDamage() const;
-
     /// Desktop point to image pixels through the current view.
-    [[nodiscard]] D2D1_POINT_2F ToImagePoint(POINT desktop_pt) const override;
+    [[nodiscard]] D2D1_POINT_2F ToImagePoint(POINT desktop_pt) const override { return view_.ToImage(desktop_pt); }
     /// A screenshot is shown one to one where it was captured.
     void ResetFixedView();
     /// Adopts a document view: viewport, scale and scroll position.
@@ -196,10 +191,6 @@ private:
     void RequestDiscard() override;
     void ScrollDocument(float delta_x, float delta_y);
     void ZoomDocument(float zoom, POINT anchor);
-    /// Makes the base bitmap hold image rows [first, end) and returns the rows
-    /// it actually covers from `first` on, or 0 on failure.
-    [[nodiscard]] int EnsureBaseRows(int first, int end);
-
     /// The arms of `HandleMessage`, one per message. Reached only through it,
     /// so `ui::ConsumePopupInput` sees every message first.
     /// WM_SETCURSOR while an export runs: the busy pointer.
@@ -283,18 +274,20 @@ private:
     [[nodiscard]] HWND editor_window() const override { return hwnd_; }
     HWND CreateTextHost(POINT desktop_point) override;
     void BeginTextTransaction() override;
-    void ForgetPendingStroke() override { has_pending_ = false; }
+    void ForgetPendingStroke() override { gesture_.ForgetPending(); }
     void BeginMoveFromText(POINT desktop_point) override;
     void TextCommitted() override;
     void RenderTextBackground(HDC dc, const RECT& desktop_bounds) override { RenderImage(dc, desktop_bounds); }
-    void DrawSelection(ID2D1RenderTarget* target, ID2D1SolidColorBrush* brush) const;
+    /// The selected annotation, or null.
+    [[nodiscard]] const Annotation* SelectedAnnotation() const;
+    /// How far from a handle, in image pixels, the pointer still takes it.
+    [[nodiscard]] float HandleReach() const;
 
     /// Brings the derived blur/pixelation and spotlight pixels up to date with
     /// the effect list. Only the final composite reaches the clipboard or file.
-    /// Returns the image pixels that may have changed; empty when none did.
-    /// Those not inside `painting`, the desktop pixels a paint in progress
+    /// Changed pixels not inside `painting`, the desktop pixels a paint in progress
     /// covers, are invalidated, so changed pixels always reach the screen.
-    RECT RebuildRedactedBase(const RECT* painting = nullptr);
+    void RebuildRedactedBase(const RECT* painting = nullptr);
     /// Chooses where to save (quick save or the dialog, on this thread) and
     /// starts writing the file on a worker. False when nothing was started.
     bool SaveToFile();
@@ -321,27 +314,18 @@ private:
     bool modal_active_{false};
     bool island_user_positioned_{false};
     std::optional<size_t> selected_;
-    Annotation original_;
-    D2D1_POINT_2F drag_origin_{};
-    int transform_handle_{-1};
-    bool transforming_{false};
     HFONT toolbar_font_{nullptr};
     platform::BgraImage source_image_;    ///< Untouched capture.
     RECT source_bounds_{};               ///< Immutable snapshot placement.
     RECT region_{};                      ///< Provisional frame, fixed when pixels arrive.
     bool completing_{false};
-    ComPtr<ID2D1DCRenderTarget> image_target_;
-    ComPtr<ID2D1Bitmap> image_bitmap_;
-    ComPtr<ID2D1SolidColorBrush> image_brush_;
-    RedactionRenderer redaction_;         ///< Capture with pixel effects applied.
+    ImagePainter painter_;               ///< The image as it is shown and exported.
 
     AnnotationDocument document_;
     EditorToolbar toolbar_;  ///< The tools island: tools, Scrollshot, commands.
     /// The property island and the brush size pop-up.
     EditorContextPanel context_panel_{*this};
-    Annotation pending_;      ///< Stroke currently being drawn.
-    bool has_pending_{false};
-    bool dragging_{false};
+    AnnotationGesture gesture_;  ///< The stroke, move or resize in progress.
     bool context_owns_transaction_{false};  ///< A property control opened the open transaction.
     ToolId tool_{ToolId::Pen};
     AnnotationStyle style_{};
@@ -349,17 +333,10 @@ private:
     /// Desktop-to-image mapping. A screenshot keeps scale 1 at its captured
     /// place; a document scrolls and zooms inside `view_area_`.
     ImageView view_{};
-    D2D1_POINT_2F view_origin_{};  ///< Desktop position of image pixel (0, 0).
-    float zoom_{1.0f};
     RECT view_area_{};
     LONG view_preferred_left_{0};
     bool document_mode_{false};
-    /// Image rows the base bitmap currently holds. A document taller than one
-    /// bitmap may be is uploaded in the band that is being shown.
-    int band_top_{0};
-    int band_rows_{0};
     float scale_{1.0f};        ///< DPI scale of the hosting monitor.
-    uint64_t redaction_revision_{UINT64_MAX};
     bool visible_{false};
     bool closed_reported_{false};
     /// The copy or save running, with its worker, image and notice.

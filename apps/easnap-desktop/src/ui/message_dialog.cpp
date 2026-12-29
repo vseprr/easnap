@@ -88,7 +88,7 @@ INT_PTR CALLBACK MessageDialogProc(HWND hwnd, UINT message, WPARAM wparam, LPARA
         }
         const int row = row_of(widths);
         const int width = std::min(std::max(dip(480), row + dip(40)), work_width);
-        RECT body{0, 0, std::max(1, width - dip(48)), 0};
+        RECT body{0, 0, std::max(1, width - dip(2 * theme::kDialogMargin)), 0};
         ::DrawTextW(dc, data->text, -1, &body, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
         ::SelectObject(dc, old);
         ::ReleaseDC(hwnd, dc);
@@ -103,7 +103,7 @@ INT_PTR CALLBACK MessageDialogProc(HWND hwnd, UINT message, WPARAM wparam, LPARA
             body_text += *p;
         }
         HWND text = ::CreateWindowExW(0, L"EDIT", body_text.c_str(), WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | (text_height < body_height ? WS_VSCROLL : 0),
-                                      dip(24), dip(kWindowChromeHeight + 16), width - dip(48), text_height, hwnd, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+                                      dip(theme::kDialogMargin), dip(kWindowChromeHeight + 16), width - dip(2 * theme::kDialogMargin), text_height, hwnd, nullptr, ::GetModuleHandleW(nullptr), nullptr);
         if (!text || !StyleLabel(text)) {
             ::EndDialog(hwnd, -1);
             return TRUE;
@@ -111,10 +111,10 @@ INT_PTR CALLBACK MessageDialogProc(HWND hwnd, UINT message, WPARAM wparam, LPARA
         ::SendMessageW(text, WM_SETFONT, reinterpret_cast<WPARAM>(data->font), FALSE);
         ::SendMessageW(text, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
         HWND focus{};
-        int x = width - dip(18) - row;  // The faces, not the buttons, end at the margin.
+        int x = width - dip(theme::kDialogMargin - static_cast<int>(theme::kButtonFaceInset)) - row;  // The faces, not the buttons, end at the margin.
         for (size_t i = 0; i < buttons.size(); ++i) {
             HWND button = ::CreateWindowExW(0, L"BUTTON", buttons[i].label, WS_CHILD | WS_VISIBLE | WS_TABSTOP | (i == default_index ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON),
-                                            x, height - dip(60), widths[i], dip(40), hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(buttons[i].value)), ::GetModuleHandleW(nullptr), nullptr);
+                                            x, height - dip(60), widths[i], dip(theme::kButtonHeight), hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(buttons[i].value)), ::GetModuleHandleW(nullptr), nullptr);
             if (!button || !StyleButton(button, {Icon::None, buttons[i].destructive ? ButtonRole::Destructive : ButtonRole::Standard})) {
                 ::EndDialog(hwnd, -1);
                 return TRUE;

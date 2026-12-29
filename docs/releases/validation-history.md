@@ -390,6 +390,28 @@ changes), in the lab VM, by then at Windows 10 build 19045.6466:
   passed on the GDI fallback and the verdict marked it `VM-ok-but-fallback`,
   the provider's documented behaviour on a still desktop.
 
+## Validation of v1.4.1
+
+Prepared on the branch `fix/remaining-corrections` from `main` at `8b250ab` on
+2026-12-29: crash reports on processors with a large state (ADR-030), the
+split of the editor's painting, gestures and input (ADR-043, amendment of
+2026-12-29) and two test corrections. The [release notes](v1.4.1.md)
+summarize it. Lab runs in the 125 % image.
+
+| Step | Run | Result |
+|---|---|---|
+| All corrections, before the reviews | `20261229-070338-full` | Full 70 of 70, 1 retried (`island_capture_exclusion`, a window slid in where Windows shows notifications) |
+| With the corrections from the reviews | `20261229-071947-full` | Full 70 of 70, 2 retried (`trim_timeline_seek_stress`, `recording_pause_stop_stress`); `scrollshot_real_desktop` on the GDI fallback |
+| Final sources, configured as 1.4.1 (`dfdba49`) | `20261229-183735-full` | Full 70 of 70, 0 retried, 0 on a fallback path |
+
+- **By the owner:** the Release build on the development PC, with no problem
+  reported (2026-12-29).
+- **Pictures:** the 16 `ui_gallery` sheets byte-identical before and after the
+  split, at 125 % and at 150 %.
+- **Static checks:** every C++ file passes `scripts/format.ps1 -Check`;
+  clang-tidy with the CI checks 0 warnings; the hygiene check green; Fast tier
+  on the host 33 of 33.
+
 ## Validation of v1.4.0
 
 Prepared on the branch `ui/visual-polish` from `main` at `413d766` on

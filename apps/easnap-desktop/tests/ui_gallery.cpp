@@ -15,13 +15,18 @@
 #include "platform/image_output.h"
 #include "platform/screen_geometry.h"
 #include "strings/strings.h"
+#include "ui/about_dialog.h"
 #include "ui/buttons.h"
+#include "ui/capture_workspace.h"
 #include "ui/icons.h"
 #include "ui/message_dialog.h"
 #include "ui/overlay.h"
+#include "ui/pinned_images.h"
+#include "ui/popup_menu.h"
 #include "ui/recording_controls.h"
 #include "ui/scrollshot_controls.h"
 #include "ui/settings_dialog.h"
+#include "ui/tray_menu.h"
 #include "ui/trim_window.h"
 #include "ui/ui_theme.h"
 
@@ -31,6 +36,7 @@
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -75,28 +81,35 @@ public:
         std::fprintf(stderr, "FAIL [%s]: %s\n", name_.c_str(), what);
     }
 
-    void Capture(HWND window, const char* what) {
-        RECT client{};
-        if (window == nullptr || ::IsWindowVisible(window) == FALSE || ::GetClientRect(window, &client) == FALSE ||
-            client.right <= 0 || client.bottom <= 0) {
+    /// The window's client area, or all of it with `whole` (a menu draws its
+    /// border outside the client area).
+    std::optional<platform::BgraImage> Print(HWND window, const char* what, bool whole = false) {
+        RECT area{};
+        if (window == nullptr || ::IsWindowVisible(window) == FALSE ||
+            (whole ? ::GetWindowRect(window, &area) : ::GetClientRect(window, &area)) == FALSE ||
+            ::IsRectEmpty(&area)) {
             Fail((std::string("window is not shown: ") + what).c_str());
-            return;
+            return std::nullopt;
         }
         platform::BgraImage image;
-        image.Reset(client.right, client.bottom);
+        image.Reset(area.right - area.left, area.bottom - area.top);
         BOOL printed = FALSE;
         {
             platform::GdiImageSurface surface(image);
             if (surface.valid()) {
-                printed = ::PrintWindow(window, surface.dc(), PW_CLIENTONLY);
+                printed = ::PrintWindow(window, surface.dc(), whole ? 0 : PW_CLIENTONLY);
                 ::GdiFlush();
             }
         }
         if (printed == FALSE) {
             Fail((std::string("window could not be printed: ") + what).c_str());
-            return;
+            return std::nullopt;
         }
-        Add(std::move(image));
+        return image;
+    }
+
+    void Capture(HWND window, const char* what, bool whole = false) {
+        if (auto image = Print(window, what, whole)) { Add(std::move(*image)); }
     }
 
     /// GDI leaves alpha at zero; the PNG must be opaque.
@@ -182,21 +195,24 @@ std::vector<HWND> VisibleThreadWindows(const wchar_t* class_name) {
     return query.windows;
 }
 
-/// While it lives, pictures and closes every dialog of this thread from inside
-/// the dialog's own message loop. A modal call cannot be left from outside, so
-/// a dialog that stays open past the deadline ends the process.
-class DialogCloser {
+/// While it lives, pictures and closes every dialog or menu of this thread
+/// from inside its own message loop. A modal call cannot be left from outside,
+/// so one that stays open past the deadline ends the process.
+class ModalCloser {
 public:
-    explicit DialogCloser(Gallery& gallery) {
-        state_ = {&gallery, nullptr, 0, ::GetTickCount64(), 0};
+    enum class Kind { Dialog,
+                      Menu };
+
+    ModalCloser(Gallery& gallery, Kind kind) {
+        state_ = {&gallery, kind, nullptr, 0, ::GetTickCount64(), 0};
         timer_ = ::SetTimer(nullptr, 0, 20, Tick);
-        if (timer_ == 0) { gallery.Fail("no timer to close dialogs with"); }
+        if (timer_ == 0) { gallery.Fail("no timer to close windows with"); }
     }
-    ~DialogCloser() {
+    ~ModalCloser() {
         if (timer_ != 0) { ::KillTimer(nullptr, timer_); }
     }
-    DialogCloser(const DialogCloser&) = delete;
-    DialogCloser& operator=(const DialogCloser&) = delete;
+    ModalCloser(const ModalCloser&) = delete;
+    ModalCloser& operator=(const ModalCloser&) = delete;
 
     [[nodiscard]] bool armed() const { return timer_ != 0; }
     [[nodiscard]] int closed() const { return state_.pictured; }
@@ -204,7 +220,8 @@ public:
 private:
     struct State {
         Gallery* gallery;
-        HWND dialog;
+        Kind kind;
+        HWND window;
         ULONGLONG seen;
         ULONGLONG started;
         int pictured;
@@ -213,30 +230,75 @@ private:
     static void CALLBACK Tick(HWND, UINT, UINT_PTR, DWORD) {
         const ULONGLONG now = ::GetTickCount64();
         if (now - state_.started > kDialogDeadlineMs) {
-            state_.gallery->Fail("a dialog did not close in time");
+            state_.gallery->Fail("a dialog or menu did not close in time");
             std::fflush(nullptr);
             ::ExitProcess(kExitFailed);
         }
-        const std::vector<HWND> dialogs = VisibleThreadWindows(L"#32770");
-        if (dialogs.empty()) { return; }
-        if (dialogs.front() != state_.dialog) {
-            state_.dialog = dialogs.front();
+        const bool menu = state_.kind == Kind::Menu;
+        const std::vector<HWND> windows = VisibleThreadWindows(menu ? L"#32768" : L"#32770");
+        if (windows.empty()) { return; }
+        if (windows.front() != state_.window) {
+            state_.window = windows.front();
             state_.seen = now;
             return;
         }
         if (now - state_.seen < kSettleMs) { return; }
-        // Zero marks a dialog that is already pictured but not yet gone.
+        // Zero marks a window that is already pictured but not yet gone.
         if (state_.seen != 0) {
-            state_.gallery->Capture(state_.dialog, "dialog");
+            state_.gallery->Capture(state_.window, menu ? "menu" : "dialog", menu);
             ++state_.pictured;
             state_.seen = 0;
         }
-        ::PostMessageW(state_.dialog, WM_CLOSE, 0, 0);
+        if (menu) {
+            ::EndMenu();
+        } else {
+            ::PostMessageW(state_.window, WM_CLOSE, 0, 0);
+        }
     }
 
     inline static State state_{};
     UINT_PTR timer_{0};
 };
+
+/// Runs `show`, which returns when its dialog or menu has closed, and pictures
+/// what it opened.
+template <typename Show>
+void CaptureModal(Gallery& gallery, ModalCloser::Kind kind, const char* what, Show show) {
+    const ModalCloser closer(gallery, kind);
+    if (!closer.armed()) { return; }
+    show();
+    if (closer.closed() == 0) { gallery.Fail((std::string("not shown: ") + what).c_str()); }
+}
+
+/// Something to look at behind a frame, in a pin and under the magnifier:
+/// coloured tiles on a light page.
+platform::BgraImage Scene(int width, int height) {
+    constexpr uint32_t kTiles[]{0xff2f6fdeu, 0xffe8553cu, 0xff38a169u, 0xfff2b134u, 0xff7b5cd6u};
+    constexpr int kTile = 48;
+    platform::BgraImage image;
+    image.Reset(width, height);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const int column = x / kTile, row = y / kTile;
+            const bool tile = (column + row) % 3 == 0 && x % kTile >= 6 && y % kTile >= 6;
+            image.row(y)[x] = tile ? kTiles[static_cast<size_t>(column * 2 + row) % ARRAYSIZE(kTiles)] : 0xfff4f5f7u;
+        }
+    }
+    return image;
+}
+
+capture::DesktopSnapshot Snapshot() {
+    capture::DesktopSnapshot snapshot;
+    snapshot.virtual_bounds = platform::VirtualScreenBounds();
+    for (const platform::MonitorInfo& each : platform::EnumerateMonitors()) {
+        capture::MonitorFrame frame;
+        frame.desktop_rect = each.bounds;
+        frame.image = Scene(static_cast<int>(platform::RectWidth(each.bounds)),
+                            static_cast<int>(platform::RectHeight(each.bounds)));
+        snapshot.monitors.push_back(std::move(frame));
+    }
+    return snapshot;
+}
 
 // ---------------------------------------------------------------------------
 // Surfaces
@@ -340,19 +402,9 @@ void ScrollshotIsland(Gallery& gallery, const RECT& frame) {
     controls.Destroy();
 }
 
-/// The mode island of the capture overlay, over an empty desktop snapshot.
 void ModeIsland(Gallery& gallery, const platform::MonitorInfo& monitor) {
-    capture::DesktopSnapshot snapshot;
-    snapshot.virtual_bounds = platform::VirtualScreenBounds();
-    for (const platform::MonitorInfo& each : platform::EnumerateMonitors()) {
-        capture::MonitorFrame frame;
-        frame.desktop_rect = each.bounds;
-        frame.image.Reset(static_cast<int>(platform::RectWidth(each.bounds)),
-                          static_cast<int>(platform::RectHeight(each.bounds)));
-        snapshot.monitors.push_back(std::move(frame));
-    }
     ui::OverlayController overlay({});
-    if (!overlay.Show(snapshot, POINT{monitor.bounds.left + 200, monitor.bounds.top + 200})) {
+    if (!overlay.Show(Snapshot(), POINT{monitor.bounds.left + 200, monitor.bounds.top + 200})) {
         gallery.Fail("the capture overlay did not open");
         return;
     }
@@ -360,6 +412,182 @@ void ModeIsland(Gallery& gallery, const platform::MonitorInfo& monitor) {
     const std::vector<HWND> islands = VisibleThreadWindows(L"EasnapCaptureModes");
     gallery.Capture(islands.empty() ? nullptr : islands.front(), "mode island");
     overlay.Destroy();
+}
+
+uint32_t Bgra(COLORREF color) {
+    return 0xff000000u | (static_cast<uint32_t>(GetRValue(color)) << 16) |
+           (static_cast<uint32_t>(GetGValue(color)) << 8) | GetBValue(color);
+}
+
+/// The capture frame over the scene, shaded around it as on the screen. The
+/// chrome is a window of the whole monitor, transparent where it has the key
+/// colour; the picture is the part around the frame.
+void CaptureFrame(Gallery& gallery, const ui::OverlayController& overlay, const platform::MonitorInfo& monitor,
+                  const char* what) {
+    Settle();
+    const std::vector<HWND> chromes = VisibleThreadWindows(L"EasnapOverlayChrome");
+    const auto on_monitor = std::find_if(chromes.begin(), chromes.end(), [&](HWND window) {
+        RECT bounds{};
+        return ::GetWindowRect(window, &bounds) != FALSE && ::EqualRect(&bounds, &monitor.bounds) != FALSE;
+    });
+    const auto chrome = gallery.Print(on_monitor == chromes.end() ? nullptr : *on_monitor, what);
+    if (!chrome) { return; }
+    const RECT frame = overlay.selector().selection();
+    RECT around = frame;
+    const int margin = ui::theme::Scaled(48, monitor.scale());
+    ::InflateRect(&around, margin, margin);
+    around = platform::ClampRectToBounds(around, monitor.bounds);
+    const platform::BgraImage scene = Scene(chrome->width, chrome->height);
+    const uint32_t key = Bgra(ui::theme::kChromeColorKey);
+    platform::BgraImage picture;
+    picture.Reset(static_cast<int>(platform::RectWidth(around)), static_cast<int>(platform::RectHeight(around)));
+    for (int y = 0; y < picture.height; ++y) {
+        for (int x = 0; x < picture.width; ++x) {
+            const POINT at{around.left + x, around.top + y};
+            const int column = at.x - monitor.bounds.left, row = at.y - monitor.bounds.top;
+            const uint32_t drawn = chrome->row(row)[column] | 0xff000000u;
+            uint32_t pixel = drawn;
+            if (drawn == key) {
+                pixel = scene.row(row)[column];
+                if (::PtInRect(&frame, at) == FALSE) {
+                    // The shade is black (kDim), so blending only darkens.
+                    const uint32_t kept = 255u - ui::theme::kDimAlpha;
+                    pixel = 0xff000000u | (((pixel >> 16) & 0xffu) * kept / 255u) << 16 |
+                            (((pixel >> 8) & 0xffu) * kept / 255u) << 8 | ((pixel & 0xffu) * kept / 255u);
+                }
+            }
+            picture.row(y)[x] = pixel;
+        }
+    }
+    gallery.Add(std::move(picture));
+}
+
+/// The magnifier with both colour notations, then the capture frame in the
+/// states that draw it differently.
+void CaptureSurfaces(Gallery& gallery, const platform::MonitorInfo& monitor) {
+    // The corner of a tile, so that the magnifier has an edge to show.
+    const POINT pointer{monitor.bounds.left + 390, monitor.bounds.top + 342};
+    ui::OverlayController overlay({});
+    if (!overlay.Show(Snapshot(), pointer)) {
+        gallery.Fail("the capture overlay did not open");
+        return;
+    }
+    overlay.UpdatePointer(pointer);
+    const auto magnifier = [&](const char* what) {
+        overlay.Invalidate();
+        Settle();
+        const std::vector<HWND> windows = VisibleThreadWindows(L"EasnapCaptureMagnifier");
+        gallery.Capture(windows.empty() ? nullptr : windows.front(), what);
+    };
+    magnifier("magnifier, RGB");
+    overlay.color_readout().OnKeyDown(VK_SHIFT, false, false, false);
+    static_cast<void>(overlay.color_readout().OnKeyUp(VK_SHIFT));
+    magnifier("magnifier, hex");
+
+    const POINT end{pointer.x + 420, pointer.y + 240};
+    overlay.PointerDown(pointer, false, false, ::GetTickCount());
+    overlay.PointerMove(end, true);
+    overlay.PointerUp(end);
+    const RECT dragged = overlay.selector().selection();
+    if (platform::RectWidth(dragged) != end.x - pointer.x || platform::RectHeight(dragged) != end.y - pointer.y) {
+        gallery.Fail("the drag did not select the frame");
+    }
+    CaptureFrame(gallery, overlay, monitor, "frame, screenshot");
+    overlay.SetMode(ui::CaptureMode::Record);
+    if (overlay.mode() != ui::CaptureMode::Record) { gallery.Fail("the frame did not change to recording"); }
+    CaptureFrame(gallery, overlay, monitor, "frame, recording");
+    overlay.SetMode(ui::CaptureMode::Scrollshot);
+    overlay.BeginScrollshotCapture();
+    if (overlay.mode() != ui::CaptureMode::Scrollshot) { gallery.Fail("the frame did not change to scrollshot"); }
+    CaptureFrame(gallery, overlay, monitor, "frame, scrollshot");
+    overlay.StopScrollshotCapture();
+    const RECT viewport = overlay.selector().selection();
+    overlay.BeginDocumentView(viewport);
+    overlay.SetDocumentView(viewport, 0.3f, 0.25f, strings::Format(IDS_DOCUMENT_VIEW_LABEL, {L"1280", L"4200", L"100"}));
+    CaptureFrame(gallery, overlay, monitor, "frame, stitched image");
+    overlay.Destroy();
+}
+
+/// The notices of a finished, failed and running copy or save.
+void Notices(Gallery& gallery, const RECT& region) {
+    const auto picture = [&](const char* what) {
+        const std::vector<HWND> notices = VisibleThreadWindows(L"EasnapCaptureCopiedNotice");
+        gallery.Capture(notices.empty() ? nullptr : notices.front(), what);
+        for (const HWND notice : notices) { ::DestroyWindow(notice); }
+    };
+    ui::ShowCaptureCopiedNotice(region);
+    picture("notice, copied");
+    ui::ShowCaptureSavedNotice(region);
+    picture("notice, saved");
+    for (const UINT text : {IDS_EDITOR_NOTICE_CLIPBOARD_UNAVAILABLE, IDS_EDITOR_NOTICE_SAVE_FAILED,
+                            IDS_EDITOR_NOTICE_PIN_FAILED}) {
+        ui::ShowCaptureStatusNotice(region, strings::Get(text));
+        picture("notice, failure");
+    }
+    for (const UINT text : {IDS_SCROLLSHOT_STATUS_COPYING, IDS_SCROLLSHOT_STATUS_SAVING}) {
+        // It appears only after a moment.
+        const HWND notice = ui::ShowCaptureProgressNotice(region, strings::Get(text));
+        const ULONGLONG deadline = ::GetTickCount64() + kDialogDeadlineMs;
+        while (notice != nullptr && ::IsWindowVisible(notice) == FALSE && ::GetTickCount64() < deadline) { Settle(20); }
+        picture("notice, in progress");
+    }
+}
+
+/// Two pins, the newer one active, and the menu of a pin.
+void Pins(Gallery& gallery, const RECT& region) {
+    ui::PinnedImages pins(nullptr);
+    RECT source = region;
+    for (int index = 0; index < 2; ++index) {
+        source.right = source.left + 360;
+        source.bottom = source.top + 220;
+        if (!pins.Pin(Scene(360, 220), source)) {
+            gallery.Fail("a pin did not open");
+            return;
+        }
+        ::OffsetRect(&source, 400, 0);
+    }
+    Settle();
+    const std::vector<HWND> windows = pins.windows();
+    // Said to the windows: no window is activated on a private desktop.
+    ::SendMessageW(windows.front(), WM_ACTIVATE, WA_INACTIVE, 0);
+    ::SendMessageW(windows.back(), WM_ACTIVATE, WA_ACTIVE, 0);
+    Settle();
+    for (const HWND window : windows) { gallery.Capture(window, "pin"); }
+    CaptureModal(gallery, ModalCloser::Kind::Menu, "the menu of a pin", [&] {
+        ::SendMessageW(windows.back(), WM_CONTEXTMENU, reinterpret_cast<WPARAM>(windows.back()),
+                       MAKELPARAM(region.left + 40, region.top + 40));
+    });
+    pins.CloseAll();
+}
+
+/// The tray menu while idle and while a session runs, and its appearance
+/// submenu, which needs the pointer to open from the menu itself.
+void Menus(Gallery& gallery) {
+    const HWND owner = ::CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr,
+                                         ::GetModuleHandleW(nullptr), nullptr);
+    if (owner == nullptr) {
+        gallery.Fail("no window to own the menus");
+        return;
+    }
+    ui::TrayMenuState state;
+    state.hotkey_registered = true;
+    state.hotkey_text = L"Ctrl + Shift + A";
+    state.capture_cursor = true;
+    state.appearance_follows_system = true;
+    for (const bool idle : {true, false}) {
+        state.idle = state.can_open_video = idle;
+        CaptureModal(gallery, ModalCloser::Kind::Menu, "the tray menu", [&] { ui::ShowTrayMenu(owner, state); });
+    }
+    if (const HMENU appearance = ui::CreateAppearanceMenu(true)) {
+        CaptureModal(gallery, ModalCloser::Kind::Menu, "the appearance menu", [&] {
+            const ui::MenuThemeScope menu_theme(owner, appearance);
+            ::TrackPopupMenuEx(appearance, TPM_RETURNCMD | TPM_NONOTIFY, 100, 100, owner, nullptr);
+        });
+        ::DestroyMenu(appearance);
+    } else {
+        gallery.Fail("the appearance menu was not created");
+    }
+    ::DestroyWindow(owner);
 }
 
 /// The toolbar island, then the property island of the tools that differ.
@@ -400,35 +628,63 @@ void Editor(Gallery& gallery, const RECT& region) {
 }
 
 /// The trim window on a file that does not exist: it shows its preview error
-/// and starts no preview process.
+/// and starts no preview process. A recording, then an opened video that can
+/// only become a GIF, each while editing, exporting and cancelling.
 void Trim(Gallery& gallery, const RECT& region) {
-    ui::TrimWindow trim({});
-    const DialogCloser closer(gallery);
-    if (!closer.armed()) { return; }
-    if (!trim.Open(L"easnap-gallery-missing.mp4", region)) {
-        gallery.Fail("the trim window did not open");
-        return;
+    ui::TrimWindow::Source opened_video;
+    opened_video.kind = app::TrimSourceKind::External;
+    opened_video.file_name = L"tatil.mp4";
+    opened_video.mp4_allowed = false;
+    for (const ui::TrimWindow::Source& source : {ui::TrimWindow::Source{}, opened_video}) {
+        ui::TrimWindow trim({});
+        const ModalCloser closer(gallery, ModalCloser::Kind::Dialog);
+        if (!closer.armed()) { return; }
+        if (!trim.Open(L"easnap-gallery-missing.mp4", region, source)) {
+            gallery.Fail("the trim window did not open");
+            return;
+        }
+        Settle();
+        gallery.Capture(trim.hwnd(), "trim window");
+        if (!source.mp4_allowed) {
+            trim.SetStatus(strings::Get(IDS_EXTERNAL_GIF_ONLY_NOTICE));
+            Settle();
+            gallery.Capture(trim.hwnd(), "trim window, GIF only");
+        }
+        trim.SetExporting(true);
+        Settle(2 * kSettleMs);  // The progress bar waits a moment before it appears.
+        trim.SetExportProgress(0.4f);
+        Settle();
+        gallery.Capture(trim.hwnd(), "trim window, exporting");
+        trim.SetExporting(true, true);
+        Settle();
+        gallery.Capture(trim.hwnd(), "trim window, cancelling");
+        if (closer.closed() == 0) { gallery.Fail("not shown: the preview error"); }
+        trim.Destroy();
     }
-    Settle();
-    gallery.Capture(trim.hwnd(), "trim window");
-    trim.Destroy();
 }
 
 void Dialogs(Gallery& gallery) {
-    {
-        const DialogCloser closer(gallery);
-        if (!closer.armed()) { return; }
+    constexpr auto kDialog = ModalCloser::Kind::Dialog;
+    CaptureModal(gallery, kDialog, "the settings dialog", [] {
         ui::SettingsDialogModel model;
         model.image_folder = L"D:\\Pictures\\Easnap";
         model.video_folder = L"D:\\Videos";
         static_cast<void>(ui::ShowSettingsDialog(nullptr, model, {}));
-        if (closer.closed() == 0) { gallery.Fail("the settings dialog was not shown"); }
+    });
+    CaptureModal(gallery, kDialog, "the confirmation dialog", [] {
+        static_cast<void>(ui::ConfirmDestructive(nullptr, strings::Get(IDS_EDITOR_NOTICE_SAVE_FAILED), L"Easnap",
+                                                 strings::Get(IDS_TRIM_DISCARD_BUTTON),
+                                                 strings::Get(IDS_DIALOG_CANCEL)));
+    });
+    // A video that cannot be opened: the shortest and the longest reason.
+    for (const UINT reason : {IDS_VIDEO_REFUSED_EXTENSION, IDS_VIDEO_REFUSED_MEDIA_FOUNDATION}) {
+        CaptureModal(gallery, kDialog, "the video refusal", [reason] {
+            ui::ShowErrorMessage(nullptr, strings::Format(reason, {L"tatil.mp4"}).c_str());
+        });
     }
-    const DialogCloser closer(gallery);
-    if (!closer.armed()) { return; }
-    static_cast<void>(ui::ConfirmDestructive(nullptr, strings::Get(IDS_EDITOR_NOTICE_SAVE_FAILED), L"Easnap",
-                                             strings::Get(IDS_TRIM_DISCARD_BUTTON), strings::Get(IDS_DIALOG_CANCEL)));
-    if (closer.closed() == 0) { gallery.Fail("the confirmation dialog was not shown"); }
+    CaptureModal(gallery, kDialog, "the About dialog", [] {
+        ui::ShowAboutDialog(nullptr, [] { return ui::AboutShortcut{L"Ctrl + Shift + A", true}; });
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -444,7 +700,7 @@ struct Options {
 
 void PrintUsage(std::FILE* stream) {
     std::fputs("usage: ui_gallery <outdir> [--theme light|dark|both] [--language tr|en]\n"
-               "                  [--part icons|islands|editor|trim|dialogs|all]\n"
+               "                  [--part icons|islands|capture|pins|menus|editor|trim|dialogs|all]\n"
                "Defaults: both themes, tr, all parts. Opens windows: run it in the test lab only.\n",
                stream);
 }
@@ -469,7 +725,8 @@ bool Parse(int argc, wchar_t** argv, Options& options) {
         } else if (argument == L"--language" && IsOneOf(value, {L"tr", L"en"})) {
             options.language = value;
         } else if (argument == L"--part" &&
-                   IsOneOf(value, {L"icons", L"islands", L"editor", L"trim", L"dialogs", L"all"})) {
+                   IsOneOf(value, {L"icons", L"islands", L"capture", L"pins", L"menus", L"editor", L"trim",
+                                   L"dialogs", L"all"})) {
             options.part = value;
         } else {
             return false;
@@ -496,6 +753,22 @@ void DrawSheets(Gallery& gallery, const Options& options, bool dark, const platf
         ScrollshotIsland(gallery, region);
         ModeIsland(gallery, monitor);
         gallery.Save(1500, background);
+    }
+    if (wanted(L"capture")) {
+        gallery.Begin("capture" + suffix);
+        CaptureSurfaces(gallery, monitor);
+        Notices(gallery, region);
+        gallery.Save(1900, background);
+    }
+    if (wanted(L"pins")) {
+        gallery.Begin("pins" + suffix);
+        Pins(gallery, region);
+        gallery.Save(1150, background);
+    }
+    if (wanted(L"menus")) {
+        gallery.Begin("menus" + suffix);
+        Menus(gallery);
+        gallery.Save(1150, background);
     }
     if (wanted(L"editor")) {
         gallery.Begin("editor" + suffix);

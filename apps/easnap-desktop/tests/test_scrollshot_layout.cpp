@@ -237,6 +237,22 @@ void TestMappingRoundTrips() {
     }
 }
 
+void TestDesktopPixels() {
+    g_case = "viewport damage";
+    const RECT area{100, 50, 1700, 950};
+    ImageView view = LayoutImageView(1280, 9000, area, 300, 1.0f, 0.0f, 100.0f);
+    RECT shown = view.DesktopPixels(RECT{10, 120, 30, 140});
+    const RECT exact{310, 70, 330, 90};
+    CHECK(::EqualRect(&shown, &exact) != FALSE);
+    // A reduced view is filtered: the neighbours of a changed pixel change too.
+    view = LayoutImageView(1280, 9000, area, 300, 0.5f, 0.0f, 0.0f);
+    shown = view.DesktopPixels(RECT{10, 120, 30, 140});
+    const RECT wider{304, 109, 316, 121};
+    CHECK(::EqualRect(&shown, &wider) != FALSE);
+    shown = view.DesktopPixels(RECT{});
+    CHECK(::IsRectEmpty(&shown) != FALSE);
+}
+
 void TestZoomKeepsTheAnchor() {
     g_case = "viewport zoom";
     const RECT area{100, 50, 1700, 950};
@@ -282,6 +298,7 @@ int main() {
     TestSmallWorkArea();
     TestFitAndLayout();
     TestMappingRoundTrips();
+    TestDesktopPixels();
     TestZoomKeepsTheAnchor();
     std::printf("scrollshot layout: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

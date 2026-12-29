@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-28
+**Updated:** 2026-12-29
 
 The current state of the implementation: what is built, what was actually
 validated, what is open and the next slice. Read it with the
@@ -19,6 +19,48 @@ This file keeps no per-release sections.
 - The Release workflow passed at the first attempt and the packages were
   verified before publication
   ([records](releases/validation-history.md#validation-of-v140)).
+
+## Remaining corrections (branch `fix/remaining-corrections`)
+
+What the structure refactor and the visual polish left open; no visible
+change. Prepared as v1.4.1 ([notes](releases/v1.4.1.md)) in pull request #33,
+not published. The owner used the Release build on 2026-12-29 and found no
+problem.
+
+- **Implemented.**
+  - Crash reports: the dump writer gets a copy of the failing thread's
+    registers without the extended state, and the main thread keeps 64 KB of
+    stack back for a stack overflow
+    ([ADR-030](decisions/ADR-030-log-file-and-crash-reports.md#amendment-2026-12-29-processors-with-a-large-state)).
+  - The editor split: painting, gestures and input out of
+    `screenshot_editor.cpp` (1,696 → about 1,000 lines), and shared names for
+    layout measures
+    ([ADR-043](decisions/ADR-043-structure-for-cheap-changes.md#amendment-2026-12-29-the-editors-painting-gestures-and-input)).
+  - `ui_gallery` also pictures the capture frame and magnifier, the pins, the
+    notices, the menus and more trim and dialog states.
+  - `real_desktop_recording_session` failed now and then because it counted
+    slots a slow capture skips by design (ADR-005, rule 3) as lost. It now
+    counts them as reported and limits a single capture to one second.
+  - A failed read during an MP4 trim logs how far the export had come, for the
+    open `mp4_trim_export_backend` failure below.
+- **Validated.** Lab Full on the sources configured as 1.4.1
+  (`20261229-183735-full`, `dfdba49`): 70 of 70 with no retry. Before that:
+  Fast tier on the host 33 of 33; clang-tidy with the CI's
+  checks 0 warnings in 94 files; the 16 gallery sheets byte-identical before
+  and after, at 125 and at 150 %; two independent reviews by reading. Lab Full
+  `20261229-071947-full` on the final code: 70 of 70, two on retry
+  (`trim_timeline_seek_stress`, pointer elsewhere than expected;
+  `recording_pause_stop_stress`, below). `20261229-070338-full`, before the
+  corrections from the reviews: 70 of 70, `island_capture_exclusion` on retry
+  (a window slid in above the taskbar at the right edge, as notifications do).
+- **Not validated.** The crash-report change on a processor with AMX: only the
+  hosted runner has shown the failure, so its Release and Debug jobs are the
+  test.
+- **Found, not changed.** A drag that is still held when the Save dialog opens
+  or a copy starts stays open afterwards, so the next pointer move changes the
+  annotation; older than this branch, found by reading. A second thread that
+  fails while the first report is being written can end the process before the
+  report is complete.
 
 ## Visual polish (branch `ui/visual-polish`)
 
@@ -41,9 +83,6 @@ accepted the look on 2026-12-29. The decisions are in
   passed and 1 skipped. Fast tier on the host 32 of 32. Every run, with its
   retries, is in the
   [validation history](releases/validation-history.md#validation-of-v140).
-- **Open.** `real_desktop_recording_session` often needs a second attempt in
-  the lab (too few capture attempts), although the recording code did not
-  change; the cause was not investigated.
 - **Not validated.** The smoothness of the motion on a physical display.
 
 ## Structure refactor (branch `refactor/structure`)
@@ -83,8 +122,7 @@ given change is in the [change map](ui/change-map.md).
   The raster test does not hash the high-contrast palette, button captions
   or menu and combo faces. Declared small differences: the tools island's
   hit test, the monitor comparison on every display change. Still large:
-  `editor/screenshot_editor.cpp` (1,688 lines), `app/session_state.cpp`
-  (1,876), `ui/native_controls.cpp` (971). Notifications are not turned off
+  `app/session_state.cpp` (1,876 lines). Notifications are not turned off
   in the lab VM's provisioning (winlab), the likely source of that retry.
 
 ## Validated
@@ -186,11 +224,14 @@ given change is in the [change map](ui/change-map.md).
   ([ADR-043](decisions/ADR-043-structure-for-cheap-changes.md#validation));
   it passed alone and in the lab.
 - On the hosted runner `mp4_trim_export_backend` (export with audio) has
-  failed occasionally since the MP4 writer change of 2026-10-19, cause
-  unknown; `diagnostics_log_and_crash_reports` failed in the Debug job of the
-  v1.2.0 release run (7 of 8 children wrote no report), cause unconfirmed; the
-  crash line now names the failing step
-  ([ADR-030](decisions/ADR-030-log-file-and-crash-reports.md)). History:
+  failed occasionally since the MP4 writer change of 2026-10-19: Media
+  Foundation's source reader returns `MF_E_SHUTDOWN` (0xC00D3E85) in the
+  middle of a trim with audio. The cause is unknown; the product is affected,
+  not only the test, though it was seen nowhere else. The next failure logs
+  which stream had already ended. If one had, the deselection of a finished
+  stream (`SetStreamSelection`) is the suspect.
+  `diagnostics_log_and_crash_reports` fails there too; its likely cause is
+  corrected above and waits for a run on that runner. History:
   [validation records](releases/validation-history.md#validation-of-v110-beta2).
 - The AddressSanitizer job is not a required check; once,
   `incremental_test_selection` hit its 30 s timeout there.
@@ -224,7 +265,10 @@ given change is in the [change map](ui/change-map.md).
   uploads the bands it shows again, and the keyboard nudge and undo repaint
   the whole viewport.
 - `recording_pause_stop_stress` exceeded its 100 ms duration limit once, during
-  the validation of v1.0.2.
+  the validation of v1.0.2. On 2026-12-29 one recording paused and stopped at
+  once lasted 18.6 ms, less than one AAC packet (21.3 ms), and its file had no
+  audio, which the test expects; it passed on retry. Whether so short a
+  recording should carry silence is not decided.
 - The UI thread writes acknowledgements to the helper pipe synchronously; a
   helper that never reads could block it. The helper is the application's own
   process, so this needs a faulty helper.
@@ -261,8 +305,7 @@ Open items; the owner will set their order (the roadmap has the index):
    its `KNOWN_WEAKNESS` path.
 2. The remaining editor costs: the first spotlight frame (about 50 ms in a
    tall image) and the blur closure (about 0.1 s per paint).
-3. The files still large after the structure refactor:
-   `editor/screenshot_editor.cpp` and `app/session_state.cpp`.
+3. The file still large after the structure refactor: `app/session_state.cpp`.
 4. Turning off notifications in winlab's guest provisioning.
 
 The Scrollshot fractional-offset finding waits for an engine change and its

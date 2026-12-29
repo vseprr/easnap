@@ -33,6 +33,18 @@ D2D1_POINT_2F ImageView::ToDesktop(D2D1_POINT_2F image) const noexcept {
     return D2D1::Point2F(start.x + image.x * zoom, start.y + image.y * zoom);
 }
 
+RECT ImageView::DesktopPixels(const RECT& image_pixels) const noexcept {
+    if (::IsRectEmpty(&image_pixels)) { return {}; }
+    // A reduced view filters the picture, so a changed image pixel also shows
+    // in the screen pixels of its neighbours.
+    const float bleed = zoom < 1.0f ? 1.0f : 0.0f;
+    const D2D1_POINT_2F start = origin();
+    return RECT{static_cast<LONG>(std::floor(start.x + (static_cast<float>(image_pixels.left) - bleed) * zoom)),
+                static_cast<LONG>(std::floor(start.y + (static_cast<float>(image_pixels.top) - bleed) * zoom)),
+                static_cast<LONG>(std::ceil(start.x + (static_cast<float>(image_pixels.right) + bleed) * zoom)),
+                static_cast<LONG>(std::ceil(start.y + (static_cast<float>(image_pixels.bottom) + bleed) * zoom))};
+}
+
 float ImageView::top_fraction() const noexcept {
     return image_height > 0 ? std::clamp(scroll_y / static_cast<float>(image_height), 0.0f, 1.0f) : 0.0f;
 }
