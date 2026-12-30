@@ -199,7 +199,12 @@ with AMX. A folder
 that cannot be created reports the `Folder` step with that error. The retry
 is not exercised: `MiniDumpWriteDump` cannot be made to fail without a fake.
 The test passes in Release and Debug on the development PC (state of 1,663
-bytes). The amendment of 2026-12-29 has not run on a processor with AMX yet.
+bytes). The amendment of 2026-12-29 passed on the hosted runner on a processor
+with AMX (Xeon Platinum 8573C, a state of 11,567 bytes), every report and the
+stack overflow's line included, in Debug (run `52557102734`) and in Release
+(run `52560922875`).
+The Build workflow prints that size, because ctest hides the output of a
+passing test.
 
 In the running application the log file, the notice after a report and its
 single appearance were checked by hand.

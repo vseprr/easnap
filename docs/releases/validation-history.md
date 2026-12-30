@@ -411,6 +411,21 @@ summarize it. Lab runs in the 125 % image.
 - **Static checks:** every C++ file passes `scripts/format.ps1 -Check`;
   clang-tidy with the CI checks 0 warnings; the hygiene check green; Fast tier
   on the host 33 of 33.
+- **Pull request #33:** its checks passed at the first attempt, on
+  `dfdba49` (seven; clang-tidy was cut off by the next push) and on `d0d83a0`
+  (all eight); merged as `9552cf1`. `mp4_trim_export_backend` passed each time.
+- **Crash reports on a processor with AMX:** `diagnostics_log_and_crash_reports`
+  passed on a Xeon Platinum 8573C with a state of 11,567 bytes, in Debug (run
+  `52557102734`) and in Release (run `52560922875`).
+- **The Release workflow** (run `52560922875`, tag `v1.4.1` on `9552cf1`)
+  passed at the first attempt: validation, the Build matrix, the sanitizer,
+  format, clang-tidy, hygiene and the draft. Before publication, on the
+  development PC: the setup, the ZIP and the symbols ZIP matched their
+  SHA-256 files and `gh attestation verify` passed for all three;
+  `Easnap.exe`, `EasnapPreviewHost.exe` (from the ZIP) and the setup
+  reported product version 1.4.1 and file version 1.4.1.0. The packaged
+  installer was not installed before publication. Published on 2026-12-29
+  as the latest release.
 
 ## Validation of v1.4.0
 
