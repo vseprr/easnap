@@ -390,6 +390,27 @@ changes), in the lab VM, by then at Windows 10 build 19045.6466:
   passed on the GDI fallback and the verdict marked it `VM-ok-but-fallback`,
   the provider's documented behaviour on a still desktop.
 
+## Validation of v1.4.2
+
+Prepared on the branch `fix/preview-delayed-video` from `main` at `95e5dc2` on
+2027-01-01: the trim preview of videos with B-frames (ADR-010 and ADR-040,
+amended 2027-01-01). The [release notes](v1.4.2.md) summarize it. Lab runs in
+the 125 % image.
+
+| Step | Run | Result |
+|---|---|---|
+| First form, six tests by `lab.ps1 probe` | `20270101-014948` | `mfplay_preview_delayed_video` failed (`0xC00D36B2`): opening required the first frame at zero; corrected |
+| Final code, configured as 1.4.1 | `20270101-021030-full` | Full 71 of 71, 1 retried (`scrollshot_realistic_desktop`: one picture without a match was not shown to be torn), 0 on a fallback path |
+
+- **By hand in the lab:** the real preview played, replayed and seeked FFmpeg
+  clips with and without B-frames. The first round failed on a 1080p clip at
+  50 fps (`ERROR_TIMEOUT`), which led to converting only the chosen picture;
+  then all seven clips passed.
+- **Colours of the still:** compared on the development PC with known flat
+  colours in BT.709, BT.601, full and limited range.
+- **Static checks:** `scripts/format.ps1 -Check` and the hygiene check green;
+  Fast tier on the host 33 of 33.
+
 ## Validation of v1.4.1
 
 Prepared on the branch `fix/remaining-corrections` from `main` at `8b250ab` on
