@@ -1,6 +1,6 @@
 # Project status
 
-**Updated:** 2026-12-29
+**Updated:** 2027-01-01
 
 The current state of the implementation: what is built, what was actually
 validated, what is open and the next slice. Read it with the
@@ -19,6 +19,34 @@ This file keeps no per-release sections.
 - The Release workflow passed at the first attempt and the packages were
   verified before publication
   ([records](releases/validation-history.md#validation-of-v141)).
+
+## Videos with B-frames (branch `fix/preview-delayed-video`)
+
+Prepared as v1.4.2 ([notes](releases/v1.4.2.md)). The owner reported on
+2027-01-01 that v1.4.1 refuses an OBS recording with `0xC00D36BE`.
+
+- **Implemented.** The trim preview opens MP4s whose video starts after zero
+  and runs past the end, as OBS and FFmpeg write them by default: frames
+  outside the presentation are left out, opening accepts a first frame after
+  zero, and a still for an earlier position shows the first frame. A still
+  converts only the chosen picture to RGB, so a cut late in a long GOP no
+  longer runs into the two-second bound; full-range and BT.601 HD pictures now
+  have the right colours in it
+  ([ADR-010](decisions/ADR-010-trim-view-ownership-and-orchestration.md),
+  [ADR-040](decisions/ADR-040-external-video-in-the-trim-view.md#amendments)).
+- **Validated.** Lab Full `20270101-021030-full` on the final sources: 71 of 71,
+  `scrollshot_realistic_desktop` on retry, with the new
+  `mfplay_preview_delayed_video` and a delayed source in
+  `mp4_trim_export_backend`. By hand in the lab, the real preview played seven
+  FFmpeg clips to the end, replayed and seeked them (with and without B-frames,
+  interlaced, and 1080p at 50 fps like the reported file). On the host the
+  still function read the reported recording, 0.9 s at the slowest point tried.
+- **Not validated.** The owner's own recording in the running application. No
+  registered test covers a long GOP: the test files come from Windows' encoder.
+- **Limitations.** The cursor of such a video opens at its first frame (0.08 s
+  in the reported file), not at zero. A WMV whose samples carry no duration,
+  as FFmpeg writes it, is still refused with the same error; older than this
+  branch. A still in a very long GOP at 4K can still exceed the two seconds.
 
 ## Remaining corrections (branch `fix/remaining-corrections`)
 

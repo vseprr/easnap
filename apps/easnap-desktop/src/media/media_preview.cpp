@@ -2,8 +2,10 @@
 
 #include <mfapi.h>
 #include <mferror.h>
+#include <mfidl.h>
 #include <mfplay.h>
 #include <mfreadwrite.h>
+#include <mftransform.h>
 #include <propvarutil.h>
 #include <wrl/client.h>
 
@@ -85,8 +87,72 @@ std::optional<MediaTime> MediaTimeFromVariant(const PROPVARIANT& value) noexcept
     return std::nullopt;
 }
 
+// Converts one decoded picture to RGB32 with Windows' video processor and
+// replaces `sample` and `type`. The buffer keeps its size, padding included.
+HRESULT ConvertPictureToRgb32(ComPtr<IMFSample>& sample, ComPtr<IMFMediaType>& type) noexcept {
+    ComPtr<IMFMediaType> input;
+    HRESULT result = ::MFCreateMediaType(&input);
+    if (SUCCEEDED(result)) result = type->CopyAllItems(input.Get());
+    // The processor takes a BT.601 matrix for BT.709 unless the primaries say
+    // the same: red came out as (255, 24, 0).
+    if (SUCCEEDED(result) &&
+        ::MFGetAttributeUINT32(input.Get(), MF_MT_YUV_MATRIX, MFVideoTransferMatrix_Unknown) ==
+            MFVideoTransferMatrix_BT601)
+        result = input->SetUINT32(MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_SMPTE170M);
+    UINT32 width = 0, height = 0;
+    if (SUCCEEDED(result)) result = ::MFGetAttributeSize(input.Get(), MF_MT_FRAME_SIZE, &width, &height);
+    if (FAILED(result)) return result;
+    const uint64_t bytes = static_cast<uint64_t>(width) * height * 4;
+    if (!width || !height || width > 16'384 || height > 16'384 || bytes > 256ull * 1024 * 1024)
+        return MF_E_INVALIDMEDIATYPE;
+
+    ComPtr<IMFMediaType> output;
+    result = ::MFCreateMediaType(&output);
+    if (SUCCEEDED(result)) result = output->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+    if (SUCCEEDED(result)) result = output->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
+    if (SUCCEEDED(result)) result = ::MFSetAttributeSize(output.Get(), MF_MT_FRAME_SIZE, width, height);
+    if (SUCCEEDED(result)) result = output->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
+    if (SUCCEEDED(result)) result = output->SetUINT32(MF_MT_DEFAULT_STRIDE, width * 4);
+    // Without the input's apertures and pixel shape the picture is rescaled.
+    for (const GUID* key : {&MF_MT_PIXEL_ASPECT_RATIO, &MF_MT_MINIMUM_DISPLAY_APERTURE,
+                            &MF_MT_GEOMETRIC_APERTURE, &MF_MT_PAN_SCAN_APERTURE}) {
+        PROPVARIANT value;
+        ::PropVariantInit(&value);
+        if (SUCCEEDED(result) && SUCCEEDED(input->GetItem(*key, &value))) result = output->SetItem(*key, value);
+        ::PropVariantClear(&value);
+    }
+    ComPtr<IMFTransform> processor;
+    if (SUCCEEDED(result)) result = ::CoCreateInstance(CLSID_VideoProcessorMFT, nullptr, CLSCTX_INPROC_SERVER,
+                                                       IID_PPV_ARGS(&processor));
+    if (SUCCEEDED(result)) result = processor->SetInputType(0, input.Get(), 0);
+    if (SUCCEEDED(result)) result = processor->SetOutputType(0, output.Get(), 0);
+    if (SUCCEEDED(result)) result = processor->ProcessInput(0, sample.Get(), 0);
+    // This is the only picture: an interlaced one must not wait for the next.
+    if (SUCCEEDED(result)) result = processor->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0);
+    ComPtr<IMFMediaBuffer> buffer;
+    if (SUCCEEDED(result)) result = ::MFCreateMemoryBuffer(static_cast<DWORD>(bytes), &buffer);
+    ComPtr<IMFSample> converted;
+    if (SUCCEEDED(result)) result = ::MFCreateSample(&converted);
+    if (SUCCEEDED(result)) result = converted->AddBuffer(buffer.Get());
+    if (FAILED(result)) return result;
+    MFT_OUTPUT_DATA_BUFFER data{};
+    data.pSample = converted.Get();
+    DWORD status = 0;
+    result = processor->ProcessOutput(0, 1, &data, &status);
+    if (data.pEvents) data.pEvents->Release();
+    if (FAILED(result)) return result;
+    sample = std::move(converted);
+    type = std::move(output);
+    return S_OK;
+}
+
 // Decode only the GOP surrounding a requested still. Out is half-open: choose
 // the greatest actual PTS strictly before it, never a frame-rate approximation.
+// A position before the first video frame takes that frame: the video of a file
+// with B-frames starts after zero in the Windows MP4 source.
+// The pictures on the way there stay NV12 as decoded and only the chosen one is
+// converted: converting each cost about 19 ms at 1080p, so a frame late in a
+// five-second GOP took 4.7 s, past the deadline below, instead of 0.3 s.
 // The supervised helper owns all synchronous reader calls; work and storage are
 // bounded independently of recording duration.
 HRESULT DecodePreviewFrame(const std::wstring& path, MediaTime position, bool exclusive_end,
@@ -113,9 +179,15 @@ HRESULT DecodePreviewFrame(const std::wstring& path, MediaTime position, bool ex
     ComPtr<IMFMediaType> type;
     if (SUCCEEDED(result)) result = ::MFCreateMediaType(&type);
     if (SUCCEEDED(result)) result = type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-    if (SUCCEEDED(result)) result = type->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
-    if (SUCCEEDED(result)) result = reader->SetCurrentMediaType(video, nullptr, type.Get());
+    if (SUCCEEDED(result)) result = type->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12);
     if (FAILED(result)) return result;
+    const bool native_nv12 = SUCCEEDED(reader->SetCurrentMediaType(video, nullptr, type.Get()));
+    if (!native_nv12) {
+        // A decoder without NV12 output: the reader converts every picture.
+        result = type->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
+        if (SUCCEEDED(result)) result = reader->SetCurrentMediaType(video, nullptr, type.Get());
+        if (FAILED(result)) return result;
+    }
     const MediaTime target{(std::max)(int64_t{0}, position.count() - (exclusive_end ? 1 : 0))};
     if (target > MediaTime::zero()) {
         PROPVARIANT seek{};
@@ -138,7 +210,11 @@ HRESULT DecodePreviewFrame(const std::wstring& path, MediaTime position, bool ex
         if (next) {
             if (timestamp < 0) return MF_E_INVALID_FILE_FORMAT;
             if (timestamp > target.count()) {
-                selected = sample != nullptr;
+                if (!sample) {
+                    sample = std::move(next);
+                    frame_position = MediaTime{timestamp};
+                }
+                selected = true;
                 break;
             }
             sample = std::move(next);
@@ -162,6 +238,7 @@ HRESULT DecodePreviewFrame(const std::wstring& path, MediaTime position, bool ex
     }
     type.Reset();
     result = reader->GetCurrentMediaType(video, &type);
+    if (SUCCEEDED(result) && native_nv12) result = ConvertPictureToRgb32(sample, type);
     UINT32 width = 0, height = 0;
     if (SUCCEEDED(result)) result = ::MFGetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, &width, &height);
     if (FAILED(result)) return result;
@@ -1099,12 +1176,13 @@ private:
             if (FAILED(result)) {
                 return result;
             }
-            if (video_endpoint_->last_frame_position == MediaTime::zero()) ShowStillFrame(true);
+            if (video_endpoint_->last_frame_position == video_endpoint_->first_frame_position) ShowStillFrame(true);
         }
         return S_OK;
     }
 
-    // Completes opening once the first frame step settled paused at zero.
+    // Completes opening once the first frame step settled paused on the first
+    // frame: at zero, or where the video of a file with B-frames starts.
     void OnFirstFrameStep(MFP_EVENT_HEADER* event) noexcept {
         if (!first_frame_pending_) return;
         MFP_MEDIAPLAYER_STATE native = MFP_MEDIAPLAYER_STATE_EMPTY;
@@ -1114,7 +1192,7 @@ private:
         const auto position = SUCCEEDED(result) ? MediaTimeFromVariant(value) : std::nullopt;
         ::PropVariantClear(&value);
         if (FAILED(result) || native != MFP_MEDIAPLAYER_STATE_PAUSED ||
-            position != MediaTime::zero()) {
+            !position || !video_endpoint_ || *position > video_endpoint_->first_frame_position) {
             SetFailure(FAILED(result) ? result : MF_E_INVALIDREQUEST, MediaPreviewOperation::Open);
             return;
         }

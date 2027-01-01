@@ -102,8 +102,14 @@ could therefore detect a missing callback but not retire the player.
    button down/up, capture loss, Hide and Destroy. Keyboard and UIA requests
    retain their direct `SeekTo` path and do not share pointer deduplication.
    During Opening, `ReadPreviewVideoEndpoint` selects the native compressed
-   video format, seeks to presentation duration, and reads the final GOP to EOS
-   to find the greatest video presentation timestamp. It neither decodes nor
+   video format, seeks to the last instant of the presentation, and reads the
+   final GOP to EOS to find the greatest video presentation timestamp before the
+   presentation ends. In a file with B-frames the Windows MP4 source delays the
+   video by its composition offset while the duration stays: the first frame
+   starts after zero and the last ones can start at or after the end. Those last
+   frames are left out, a still for a position before the first frame shows the
+   first frame, and opening settles on the measured first frame instead of
+   requiring zero (amended 2027-01-01). The scan neither decodes nor
    falls back to a whole-source scan. Scanning has a 4,096-event limit and a
    two-second deadline checked between synchronous calls. Missing or invalid
    metadata fails Open explicitly. The result is cached for this source and
@@ -116,9 +122,12 @@ could therefore detect a missing callback but not retire the player.
    cursor remains at Out until another action. Its command stays
    pending until a real POSITION_SET arrives; no epsilon, frame-rate estimate,
    or synthetic seek completion substitutes for native acknowledgment.
-   `DecodePreviewFrame` seeks a software RGB32 Source Reader to the requested
-   boundary, reads the surrounding GOP, then copies the selected sample into a
-   validated still. The decoded buffer's display aperture is checked against
+   `DecodePreviewFrame` seeks a software NV12 Source Reader to the requested
+   boundary, reads the surrounding GOP, converts only the selected sample to
+   RGB32 with the Windows video processor and copies it into a validated still.
+   Until 2027-01-01 the reader converted every picture: 4.7 s for the 245th
+   frame of a five-second GOP at 1080p, past the two-second bound, against
+   0.3 s now. A decoder without NV12 output still has every picture converted. The decoded buffer's display aperture is checked against
    native dimensions through the same helper used by GIF decoding; codec
    alignment rows/columns are never presented as picture content. The case
    observed on 2026-09-23 was a 1920 × 1088 buffer from the software decoder
