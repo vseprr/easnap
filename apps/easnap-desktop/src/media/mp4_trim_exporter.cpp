@@ -1136,9 +1136,15 @@ bool TranscodeInterval(SourceDescription& source, MediaTime start, MediaTime end
         DWORD flags = 0;
         LONGLONG source_time = 0;
         ComPtr<IMFSample> sample;
+        // A finished stream is no longer read, but stays selected: deselecting
+        // it while the other one was still being read made the reader fail with
+        // MF_E_SHUTDOWN on machines without a GPU.
+        const DWORD wanted_stream = video_done   ? *source.audio_stream
+                                    : audio_done ? source.video_stream
+                                                 : static_cast<DWORD>(MF_SOURCE_READER_ANY_STREAM);
         const auto decode_started = DiagnosticsClock::now();
         const HRESULT result = source.reader->ReadSample(
-            static_cast<DWORD>(MF_SOURCE_READER_ANY_STREAM), 0, &actual_stream,
+            wanted_stream, 0, &actual_stream,
             &flags, &source_time, &sample);
         stages.decode += DiagnosticsClock::now() - decode_started;
         if (FAILED(result) || (flags & MF_SOURCE_READERF_ERROR) != 0) {
@@ -1186,8 +1192,6 @@ bool TranscodeInterval(SourceDescription& source, MediaTime start, MediaTime end
                 video_started = true;
                 if (source_time >= end.count()) {
                     video_done = true;
-                    static_cast<void>(source.reader->SetStreamSelection(
-                        source.video_stream, FALSE));
                 } else {
                     const auto process_started = DiagnosticsClock::now();
                     const bool processed = ProcessVideoForWriter(
@@ -1219,8 +1223,6 @@ bool TranscodeInterval(SourceDescription& source, MediaTime start, MediaTime end
                 audio_started = true;
                 if (source_time >= end.count()) {
                     audio_done = true;
-                    static_cast<void>(source.reader->SetStreamSelection(
-                        *source.audio_stream, FALSE));
                 } else {
                     const auto process_started = DiagnosticsClock::now();
                     const bool processed = ProcessAudioSample(
