@@ -34,8 +34,11 @@ Prepared as v1.4.2 ([notes](releases/v1.4.2.md)). The owner reported on
   have the right colours in it
   ([ADR-010](decisions/ADR-010-trim-view-ownership-and-orchestration.md),
   [ADR-040](decisions/ADR-040-external-video-in-the-trim-view.md#amendments)).
-- **Validated.** Lab Full `20270101-021030-full` on the final sources: 71 of 71,
-  `scrollshot_realistic_desktop` on retry, with the new
+  A trim export no longer deselects a finished stream, which ended the export
+  with `0xC00D3E85` on GitHub's build machines.
+- **Validated.** Lab Full `20270101-041355-full` on the final sources: 71 of 71,
+  `mfplay_preview_startup` on retry
+  ([record](releases/validation-history.md#validation-of-v142)), with the new
   `mfplay_preview_delayed_video` and a delayed source in
   `mp4_trim_export_backend`. By hand in the lab, the real preview played seven
   FFmpeg clips to the end, replayed and seeked them (with and without B-frames,
@@ -251,13 +254,13 @@ given change is in the [change map](ui/change-map.md).
   host: once on 2026-11-09 and once at `bf59714` on the refactor branch
   ([ADR-043](decisions/ADR-043-structure-for-cheap-changes.md#validation));
   it passed alone and in the lab.
-- On the hosted runner `mp4_trim_export_backend` (export with audio) has
-  failed occasionally since the MP4 writer change of 2026-10-19: Media
-  Foundation's source reader returns `MF_E_SHUTDOWN` (0xC00D3E85) in the
-  middle of a trim with audio. The cause is unknown; the product is affected,
-  not only the test, though it was seen nowhere else. The next failure logs
-  which stream had already ended. If one had, the deselection of a finished
-  stream (`SetStreamSelection`) is the suspect.
+- On the hosted runner `mp4_trim_export_backend` (export with audio) failed
+  occasionally from the MP4 writer change of 2026-10-19 on: Media Foundation's
+  source reader returned `MF_E_SHUTDOWN` (0xC00D3E85). The log of 2027-01-01
+  showed that the video had been deselected and the audio was still being
+  read. A finished stream now stays selected and is no longer read; the export
+  that had failed in three jobs of three then passed in all three. Why the
+  deselection shuts the reader down there is not known; seen nowhere else.
   `diagnostics_log_and_crash_reports` failed there too until the correction
   above. History:
   [validation records](releases/validation-history.md#validation-of-v110-beta2).
