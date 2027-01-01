@@ -1,6 +1,6 @@
 # Easnap delivery roadmap
 
-**Updated:** 2026-12-29
+**Updated:** 2027-01-01
 
 Read this with [project status](docs/project-status.md). This file records the
 phase boundaries; what is implemented and validated belongs in project status,
@@ -13,6 +13,9 @@ v1.4.1 (2026-12-29) is the latest stable release: the remaining corrections of
 the structure refactor and the visual polish (pull request #33), a maintenance
 release with no visible change. Every release and its notes are listed in the
 [documentation index](docs/README.md).
+
+In preparation: v1.4.2, which opens videos with B-frames such as OBS recordings
+([project status](docs/project-status.md#videos-with-b-frames-branch-fixpreview-delayed-video)).
 
 | Phase | State |
 |---|---|

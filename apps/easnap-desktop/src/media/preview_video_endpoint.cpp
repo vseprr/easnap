@@ -50,14 +50,35 @@ HRESULT ReadPreviewVideoEndpoint(
     result = reader->SetStreamSelection(video_stream, TRUE);
     if (FAILED(result)) return result;
 
+    PreviewVideoEndpoint candidate;
+    // A stream opens with a key frame, which is also the first one presented.
+    for (Microsoft::WRL::ComPtr<IMFSample> first; !first;) {
+        if (::GetTickCount64() - scan_start >= max_scan_ms) {
+            return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+        }
+        DWORD flags = 0;
+        result = reader->ReadSample(video_stream, 0, nullptr, &flags, nullptr, &first);
+        if (FAILED(result)) return result;
+        if (first) {
+            LONGLONG timestamp = 0;
+            result = first->GetSampleTime(&timestamp);
+            if (FAILED(result)) return result;
+            if (timestamp < 0) return MF_E_INVALID_FILE_FORMAT;
+            candidate.first_frame_position = MediaTime{timestamp};
+        } else if ((flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_ENDOFSTREAM)) != 0) {
+            return MF_E_INVALID_FILE_FORMAT;
+        }
+    }
+
+    // The last instant inside the presentation, so that a key frame lying
+    // exactly at its end is not the one the reader starts from.
     PROPVARIANT position{};
-    result = ::InitPropVariantFromInt64(presentation_duration.count(), &position);
+    result = ::InitPropVariantFromInt64(presentation_duration.count() - 1, &position);
     if (FAILED(result)) return result;
     result = reader->SetCurrentPosition(GUID_NULL, position);
     ::PropVariantClear(&position);
     if (FAILED(result)) return result;
 
-    PreviewVideoEndpoint candidate;
     LONGLONG last_timestamp = -1;
     LONGLONG video_end = -1;
     for (uint32_t read = 0; read < max_read_events; ++read) {
@@ -84,15 +105,20 @@ HRESULT ReadPreviewVideoEndpoint(
             result = sample->GetSampleDuration(&duration);
             if (FAILED(result)) return result;
             if (timestamp < 0 || duration <= 0 ||
-                timestamp >= presentation_duration.count() ||
                 duration > (std::numeric_limits<LONGLONG>::max)() - timestamp) {
                 return MF_E_INVALID_FILE_FORMAT;
             }
-            // Compressed H.264 samples may arrive in decode order. The final
-            // displayed frame has the greatest presentation timestamp.
-            last_timestamp = (std::max)(last_timestamp, timestamp);
-            video_end = (std::max)(video_end, timestamp + duration);
             ++candidate.samples_examined;
+            // The Windows MP4 source delays the video of a file with B-frames
+            // by its composition offset while the duration stays, so the last
+            // frames can start at or after the end. They are never presented.
+            if (timestamp < presentation_duration.count()) {
+                // Compressed H.264 samples may arrive in decode order. The
+                // final displayed frame has the greatest presentation
+                // timestamp.
+                last_timestamp = (std::max)(last_timestamp, timestamp);
+                video_end = (std::max)(video_end, timestamp + duration);
+            }
         }
         if ((flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0) {
             if (last_timestamp < 0) return MF_E_INVALID_FILE_FORMAT;

@@ -1616,15 +1616,96 @@ void ExerciseHumanStress(const std::wstring& path, HWND window,
     }
 }
 
+// Plays, replays and seeks a video whose picture starts after zero and whose
+// last frames may start at or after the end.
+void ExerciseDelayedPreview(const std::wstring& path, HWND window) {
+    auto preview = CreateMfPlayPreview();
+    if (!Check(preview && preview->Open(path, window, window, WM_APP + 7), "delayed preview opens")) return;
+    const auto reaches = [&](auto condition) {
+        Wait([&] {
+            const auto state = preview->snapshot();
+            return state.state == MediaPreviewState::Failed || condition(state);
+        });
+        const auto state = preview->snapshot();
+        if (state.state != MediaPreviewState::Failed && condition(state)) return true;
+        std::printf("delayed preview state=%u error=%08X position=%lld native=%lld pending=%d\n",
+                    static_cast<unsigned>(state.state), static_cast<unsigned>(state.error),
+                    static_cast<long long>(state.position.count()),
+                    static_cast<long long>(state.native_position.count()), state.command_pending);
+        return false;
+    };
+    const auto paused_at = [&](MediaTime position) {
+        return reaches([position](const auto& state) {
+            return !state.command_pending && !state.play_requested && !state.native_playing &&
+                   state.position == position;
+        });
+    };
+    const auto playing = [](const auto& state) {
+        return !state.command_pending && state.state == MediaPreviewState::Playing;
+    };
+    const auto ended = [](const auto& state) { return state.state == MediaPreviewState::Ended; };
+    if (Check(reaches([](const auto& state) { return state.state == MediaPreviewState::Ready; }),
+              "delayed preview ready")) {
+        const auto opened = preview->snapshot();
+        const MediaTime end = opened.duration;
+        PreviewVideoEndpoint endpoint;
+        Check(SUCCEEDED(ReadPreviewVideoEndpoint(path, end, endpoint)), "endpoint of the opened video");
+        std::printf("delayed video: duration=%lld first=%lld last=%lld opened at %lld\n",
+                    static_cast<long long>(end.count()),
+                    static_cast<long long>(endpoint.first_frame_position.count()),
+                    static_cast<long long>(endpoint.last_frame_position.count()),
+                    static_cast<long long>(opened.position.count()));
+        Check(opened.position <= endpoint.first_frame_position && !opened.play_requested,
+              "delayed preview opens paused on its first frame");
+        const MediaTime near_end = (std::max)(MediaTime::zero(), end - MediaTime{kSecond});
+        Check(preview->Play() && reaches(playing), "delayed video plays");
+        Check(preview->PlayFrom(near_end) && reaches(playing) && reaches(ended), "delayed video reaches its end");
+        // The still for zero lies before the first video frame.
+        Check(preview->Play() && reaches(playing), "replay from the start");
+        Check(preview->PauseAt(end) && paused_at(end), "pause at the end");
+        Check(preview->Seek(MediaTime::zero()) && paused_at(MediaTime::zero()), "seek before the first frame");
+        const MediaTime early = endpoint.first_frame_position / 2;
+        Check(preview->PauseAt(early) && paused_at(early), "Out before the first frame");
+        Check(preview->PlayFrom(near_end) && reaches(playing) && reaches(ended), "second natural end");
+    }
+    preview->Close();
+}
+
+// A video whose frames carry composition offsets, as OBS and most encoders with
+// B-frames write it. The picture starts 100 ms after zero and its last three
+// frames start at or after the end; both used to fail as a damaged file.
+void ExerciseDelayedVideo(const std::filesystem::path& path, HWND window) {
+    constexpr MediaTime duration{3 * kSecond};
+    constexpr MediaTime tolerance{kSecond / 1'000};
+    if (!Check(easnap::test::CreatePreviewSource(path.wstring(), true, 3), "delayed video fixture")) return;
+    PreviewVideoEndpoint plain;
+    Check(SUCCEEDED(ReadPreviewVideoEndpoint(path.wstring(), duration, plain)), "plain endpoint");
+    PreviewVideoEndpoint delayed;
+    if (Check(easnap::test::DelayVideoFrames(path.wstring(), 100), "composition offsets written")) {
+        Check(SUCCEEDED(ReadPreviewVideoEndpoint(path.wstring(), duration, delayed)),
+              "frames after the end do not fail the endpoint");
+        Check(plain.first_frame_position == MediaTime::zero() &&
+                  delayed.first_frame_position == MediaTime{kSecond / 10},
+              "first frame position is measured");
+        // Frames are 1/30 s apart, so another real frame takes the last place.
+        Check(delayed.last_frame_position < duration &&
+                  delayed.last_frame_position >= duration - MediaTime{kSecond / 30} - tolerance,
+              "endpoint is the last frame inside the presentation");
+        ExerciseDelayedPreview(path.wstring(), window);
+    }
+    std::filesystem::remove(path);
+}
+
 void ExerciseGenuineFailure(const std::filesystem::path& path, HWND window) {
     {
         std::ofstream file(path, std::ios::binary);
         file << "not a media container";
     }
-    PreviewVideoEndpoint endpoint{MediaTime{kSecond}, MediaTime{2 * kSecond}, 7};
+    PreviewVideoEndpoint endpoint{MediaTime{kSecond / 2}, MediaTime{kSecond}, MediaTime{2 * kSecond}, 7};
     Check(FAILED(ReadPreviewVideoEndpoint(path.wstring(), MediaTime{12 * kSecond}, endpoint)),
           "invalid media fails endpoint discovery explicitly");
-    Check(endpoint.last_frame_position == MediaTime::zero() &&
+    Check(endpoint.first_frame_position == MediaTime::zero() &&
+              endpoint.last_frame_position == MediaTime::zero() &&
               endpoint.video_end == MediaTime::zero() && endpoint.samples_examined == 0,
           "failed endpoint discovery never returns guessed frame metadata");
     auto preview = CreateMfPlayPreview();
@@ -1719,6 +1800,7 @@ int wmain(int argc, wchar_t** argv) {
     easnap::platform::EnableDpiAwareness();
     const bool startup_only = argc > 1 && std::wstring(argv[1]) == L"--startup";
     const bool transport_only = argc > 1 && std::wstring(argv[1]) == L"--transport";
+    const bool delayed_video = argc > 1 && std::wstring(argv[1]) == L"--delayed-video";
     const bool stress_seed = argc > 1 && std::wstring(argv[1]) == L"--stress-seed";
     const bool continuous_seek = argc > 1 && std::wstring(argv[1]) == L"--continuous-seek";
     unsigned continuous_seconds = 30;
@@ -1774,6 +1856,14 @@ int wmain(int argc, wchar_t** argv) {
     if (startup_only && Check(window != nullptr, "startup video window")) {
         ExerciseInitialFrame(directory, window);
         if (!failures) ExerciseRetainedEndpoints(directory, window);
+    } else if (delayed_video) {
+        // A file named after the option is played instead of the fixture.
+        if (Check(window != nullptr, "delayed video window")) {
+            if (argc > 2)
+                ExerciseDelayedPreview(argv[2], window);
+            else
+                ExerciseDelayedVideo(directory / L"delayed.mp4", window);
+        }
     } else if (Check(window != nullptr &&
                          (audio_fixture
                               ? easnap::test::CreatePreviewSource(path.wstring(), true,

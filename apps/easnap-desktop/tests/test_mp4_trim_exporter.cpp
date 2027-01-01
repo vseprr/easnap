@@ -27,6 +27,7 @@
 #include "media/temp_session.h"
 #include "platform/bgra_image.h"
 #include "platform/platform_utils.h"
+#include "preview_test_fixture.h"
 #include "sink_writer_fixture.h"
 
 namespace {
@@ -892,6 +893,26 @@ void TestExternalSources() {
     CheckDurationNear(across_inspection, end - MediaTime{kSecond / 2}, kAvTolerance);
     CHECK(std::abs(across_inspection.video_end - across_inspection.audio_end) <= kAvTolerance);
     CHECK(FingerprintFile(short_audio) == short_audio_before);
+
+    // Video with composition offsets, as encoders with B-frames write it: the
+    // first frame starts after zero and the last ones after the duration.
+    const std::wstring delayed_source = session->directory + L"\\delayed.mp4";
+    CHECK(CreateSourceMp4(delayed_source, true));
+    CHECK(easnap::test::DelayVideoFrames(delayed_source, 100));
+    const MediaTime delayed_end{static_cast<int64_t>(kFrameCount) * kSecond / kFrameRate};
+    const std::wstring whole_delayed = session->directory + L"\\whole-delayed.mp4";
+    CHECK(exporter->Export(delayed_source, whole_delayed, MediaTime{0}, delayed_end,
+                           TestOptions(true), {}));
+    const Mp4Inspection whole_inspection = InspectMp4(whole_delayed);
+    CHECK(whole_inspection.valid);
+    CHECK(whole_inspection.has_audio);
+    CheckDurationNear(whole_inspection, delayed_end, kAvTolerance);
+    const std::wstring part_delayed = session->directory + L"\\part-delayed.mp4";
+    CHECK(exporter->Export(delayed_source, part_delayed, start, end, TestOptions(true), {}));
+    const Mp4Inspection part_inspection = InspectMp4(part_delayed);
+    CHECK(part_inspection.valid);
+    CheckDurationNear(part_inspection, end - start, kAvTolerance);
+    CheckTrimmedPictureAgainstSource(part_delayed, delayed_source, start);
 
     // Another MPEG-4 extension of the table.
     const std::wstring mov_source = session->directory + L"\\source.mov";

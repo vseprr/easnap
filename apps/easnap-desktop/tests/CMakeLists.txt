@@ -448,6 +448,9 @@ set_tests_properties(mfplay_preview_continuous_seek PROPERTIES
 add_test(NAME mfplay_preview_startup COMMAND test_media_preview --startup)
 set_tests_properties(mfplay_preview_startup PROPERTIES
     LABELS "integration;media-foundation;trim;preview" TIMEOUT 60)
+add_test(NAME mfplay_preview_delayed_video COMMAND test_media_preview --delayed-video)
+set_tests_properties(mfplay_preview_delayed_video PROPERTIES
+    LABELS "integration;media-foundation;trim;preview" TIMEOUT 60)
 add_test(NAME mfplay_preview_audio_transport
          COMMAND test_media_preview --focus-audio 0x13579bdf 8)
 set_tests_properties(mfplay_preview_audio_transport PROPERTIES

@@ -409,6 +409,17 @@ additions:
   only way into Media Foundation. The probe and the trim view start it too, on
   first use, with the same availability check.
 
+- 2027-01-01, videos with B-frames: the preview refused them with
+  `MF_E_INVALID_FILE_FORMAT` (0xC00D36BE) although the probe had accepted them,
+  because it took frames that start at or after the end for a damaged file. OBS
+  and FFmpeg write such files by default. Every earlier test source came from
+  Windows' own encoders, which use no B-frames here. Measured on an OBS recording of
+  790.62 s at 50 fps: first frame at 0.08 s, last three at 790.62 to 790.68 s.
+  The rule is in
+  [ADR-010](ADR-010-trim-view-ownership-and-orchestration.md); the tests give a
+  file of the production writer the same offsets (`mfplay_preview_delayed_video`,
+  `mp4_trim_export_backend`).
+
 ## Consequences
 
 - One table replaces three implicit lists; adding a format is one edit and the
